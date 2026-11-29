@@ -1,0 +1,17 @@
+{
+  "name": "tejido-xr",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --format=esm --target=es2022 --minify --external:@sparkjsdev/* --outfile=tejido.js",
+    "serve": "npx http-server . -p 8080 -c-1"
+  },
+  "dependencies": {
+    "three": "0.186.0",
+    "xrblocks": "0.25.0",
+    "lit": "3.3.1",
+    "@pmndrs/uikit": "1.0.77",
+    "@preact/signals-core": "^1.14.0"
+  },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}
