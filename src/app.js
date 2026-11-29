@@ -633,5 +633,54 @@ options.referenceSpaceType = 'local-floor';
 options.foveationLevel = 1;
 options.simulator.environments = [{ name: 'telar', manifestPath: './simulador-vacio.json' }]; // sin sala simulada
 options.xrButton = { ...options.xrButton, appTitle: 'TEJIDO', appDescription: 'la red como telar · un rito para reencantar internet', startText: 'Entrar al telar (VR)' };
+// En el Quest Browser no hace falta el simulador de escritorio.
+if (/OculusBrowser|Quest/i.test(navigator.userAgent)) options.formFactor = 'vr';
+// Usamos nuestro propio botón: pide la sesión directamente dentro del clic.
+options.xrButton.enabled = false;
+// Evita que una sesión "ofrecida" quede pendiente y bloquee la petición del botón.
+if (navigator.xr && 'offerSession' in navigator.xr) { try { Object.defineProperty(navigator.xr, 'offerSession', { value: undefined, configurable: true }); } catch (e) { /* nada */ } }
+
+const diag = (ok, t) => window.__diag?.(ok, t);
 xb.add(new Tejido());
-await xb.init(options);
+try {
+  await xb.init(options);
+  window.__tejidoCargado = true;
+  diag(true, 'Experiencia cargada');
+  wireEnterButton();
+} catch (e) {
+  diag(false, 'No se pudo iniciar XR Blocks: ' + (e?.message || e));
+  throw e;
+}
+
+function wireEnterButton() {
+  const btn = document.getElementById('entrar'); if (!btn) return;
+  const sm = xb.core?.webXRSessionManager, renderer = xb.core?.renderer;
+  if (!navigator.xr) { btn.textContent = 'VR no disponible en este navegador'; return; }
+  sm?.addEventListener?.('sessionerror', (e) => diag(false, 'Error de sesión: ' + (e.error?.message || e.error)));
+  navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
+    if (!ok) { btn.textContent = 'VR no disponible en este dispositivo'; return; }
+    btn.disabled = false; btn.textContent = 'ENTRAR AL TELAR (VR)';
+  });
+  let busy = false;
+  const reset = () => { busy = false; btn.style.display = ''; const ti = document.getElementById('titulo'); if (ti) ti.style.display = ''; btn.disabled = false; btn.textContent = 'ENTRAR AL TELAR (VR)'; };
+  btn.onclick = () => {
+    if (busy) return; busy = true; btn.textContent = 'entrando…';
+    const base = sm?.getSessionOptions?.() || {};
+    const optional = ['local-floor', 'bounded-floor', 'hand-tracking', ...(base.optionalFeatures || [])].filter((v, i, a) => a.indexOf(v) === i && v !== 'webgpu');
+    // requestSession se llama dentro del clic, sin esperas previas
+    navigator.xr.requestSession('immersive-vr', { optionalFeatures: optional })
+      .catch((err) => {
+        diag(false, `Intento 1: ${err.name} ${err.message} → reintento simple`);
+        renderer?.xr?.setReferenceSpaceType?.('local');
+        return navigator.xr.requestSession('immersive-vr');
+      })
+      .then(async (session) => {
+        session.addEventListener('end', reset);
+        if (sm?.onSessionStartedInternal) await sm.onSessionStartedInternal(session);
+        else await renderer.xr.setSession(session);
+        btn.style.display = 'none'; const ti = document.getElementById('titulo'); if (ti) ti.style.display = 'none';
+        diag(true, 'Sesión VR iniciada');
+      })
+      .catch((err) => { diag(false, `No se pudo entrar en VR: ${err?.name || ''} ${err?.message || err}`); btn.textContent = 'reintentar'; busy = false; });
+  };
+}

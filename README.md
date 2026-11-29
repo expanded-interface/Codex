@@ -11,7 +11,7 @@ Experiencia VR para Meta Quest 2 y Quest 3 (Quest Browser), hecha con XR Blocks 
 ## Cómo abrirla en el Quest
 WebXR exige HTTPS (o `localhost`).
 
-**Opción A — publicarla (lo más simple):** sube la carpeta a GitHub Pages, Netlify Drop o cualquier hosting con HTTPS. Abre la URL en el Quest Browser y pulsa «Entrar al telar (VR)».
+**Opción A — publicarla (lo más simple):** sube la carpeta a GitHub Pages, Netlify Drop o cualquier hosting con HTTPS. Abre la URL en el Quest Browser y pulsa «ENTRAR AL TELAR (VR)».
 
 **Opción B — desde tu computador por cable:**
 1. `npm run serve` (sirve en el puerto 8080)

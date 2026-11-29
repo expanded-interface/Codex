@@ -5,12 +5,53 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>TEJIDO · la red como telar</title>
 <style>
-  html,body{margin:0;height:100%;background:#0d0908;color:#ece2d2;font:14px/1.5 ui-monospace,"DejaVu Sans Mono",monospace;overflow:hidden}
-  #nota{position:fixed;left:16px;bottom:14px;z-index:5;max-width:min(560px,calc(100vw - 32px));color:#968476;font-size:12px;pointer-events:none}
+  html,body{margin:0;height:100%;background:#0d0908;color:#ece2d2;font:15px/1.5 ui-monospace,"DejaVu Sans Mono",monospace;overflow:hidden}
+  #diag{position:fixed;left:16px;top:16px;z-index:50;max-width:min(640px,calc(100vw - 32px));background:rgba(13,9,8,.92);
+    border:1px solid #5a4a40;padding:14px 16px;white-space:pre-wrap}
+  #diag b{color:#d69634}
+  #diag .ok{color:#8fbf73}#diag .no{color:#e0566c}
+  #entrar{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;font:bold 22px ui-monospace,monospace;letter-spacing:.04em;
+    background:#d69634;color:#0d0908;border:0;padding:22px 36px;min-height:64px;cursor:pointer}
+  #entrar:disabled{background:#3a2e28;color:#968476;cursor:default}
+  #titulo{position:fixed;left:50%;top:calc(50% - 110px);transform:translateX(-50%);text-align:center;z-index:39;color:#ece2d2}
+  #titulo small{display:block;color:#968476;font-size:14px;margin-top:6px}
+  #diag button{margin-top:10px;font:inherit;background:#2a201c;color:#ece2d2;border:1px solid #5a4a40;padding:8px 14px;min-height:44px}
 </style>
+<script>
+// Diagnóstico: corre antes que la experiencia y aunque ella falle.
+(function () {
+  var lines = [], box;
+  function show() {
+    if (!box) { box = document.createElement('div'); box.id = 'diag'; document.body.appendChild(box); }
+    box.innerHTML = '<b>TEJIDO · diagnóstico</b>\n' + lines.join('\n') +
+      '\n<button onclick="this.parentNode.remove()">ocultar</button>';
+  }
+  function add(ok, txt) { lines.push('<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓ ' : '✗ ') + '</span>' + txt); if (document.body) show(); }
+  window.__diag = add;
+  document.addEventListener('DOMContentLoaded', function () {
+    var proto = location.protocol;
+    if (proto === 'file:') add(false, 'Abriste el archivo directamente (file://). Hay que servir la carpeta por https o localhost.');
+    else add(window.isSecureContext, window.isSecureContext ? 'Contexto seguro (' + proto + ')' : 'Sin HTTPS: el Quest solo permite VR en https:// o en localhost. Dirección actual: ' + location.host);
+    add(!!navigator.xr, navigator.xr ? 'Este navegador tiene WebXR' : 'Este navegador no tiene WebXR (¿no es el Quest Browser, o la página no es https?)');
+    if (navigator.xr && navigator.xr.isSessionSupported) {
+      navigator.xr.isSessionSupported('immersive-vr').then(function (s) { add(s, s ? 'VR inmersiva disponible' : 'VR inmersiva no disponible en este dispositivo'); })
+        .catch(function (e) { add(false, 'Error consultando VR: ' + e); });
+    }
+    add(true, 'Navegador: ' + navigator.userAgent.replace(/^.*?\) /, '').slice(0, 90));
+    setTimeout(function () {
+      var btn = Array.prototype.find.call(document.querySelectorAll('button'), function (b) { return b.id === 'entrar' && !b.disabled; });
+      add(!!btn, btn ? 'Botón listo: pulsa «Entrar al telar»' : 'El botón para entrar en VR no se activó');
+      if (!window.__tejidoCargado) add(false, 'La experiencia no terminó de cargar (revisa los errores de arriba)');
+    }, 9000);
+  });
+  window.addEventListener('error', function (e) { add(false, 'Error: ' + (e.message || e) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+  window.addEventListener('unhandledrejection', function (e) { add(false, 'Error: ' + ((e.reason && e.reason.message) || e.reason)); });
+})();
+</script>
 </head>
 <body>
-<div id="nota">TEJIDO · experiencia WebXR (Quest 2 / Quest 3). Con visor: pulsa “Entrar al telar (VR)”. En escritorio se abre el simulador de XR Blocks.</div>
-<script type="module" src="./tejido.js"></script>
+<div id="titulo"><span style="font-size:28px">TEJIDO</span><small>la red como telar · un rito para reencantar internet</small></div>
+<button id="entrar" disabled>cargando…</button>
+<script type="module" src="./tejido.js" onerror="__diag(false,'No se pudo cargar tejido.js (¿está junto a index.html?)')"></script>
 </body>
 </html>
