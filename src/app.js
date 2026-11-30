@@ -1,5 +1,5 @@
 // EL REENCANTAMIENTO — experiencia WebXR con XR Blocks (evolución de TEJIDO)
-// Acto 0 umbral · Acto I invocación de los elementos · Acto II telar · Acto III lanzamiento al mar binario
+// Portal (ofrenda y colores, dentro de VR) · Acto 0 umbral · Acto I invocación · Acto II telar · Acto III lanzamiento · reinicio sin salir de VR
 import * as THREE from 'three';
 import * as xb from 'xrblocks';
 
@@ -9,7 +9,7 @@ import * as xb from 'xrblocks';
 /* ------------------------------------------------------------------ */
 const SONIDOS = {
   fondo_umbral: null, fondo_invocacion: null, fondo_telar: null, fondo_mar: null,
-  trazo: null, elemento_capturado: null, pasada: null, nudo: null, agarre: null, lanzamiento: null, aterrizaje: null,
+  trazo: null, tecla: null, elemento_capturado: null, disolucion: null, pasada: null, nudo: null, agarre: null, lanzamiento: null, aterrizaje: null,
 };
 // El enredo de la primera versión queda disponible, pero el fondo ahora es la lluvia binaria.
 const CONFIG = { enredo: false };
@@ -22,7 +22,7 @@ const THREAD = COLORES_DEF.map((c) => new THREE.Color(c));       // la paleta de
 const LANA = new THREE.Color(0xe6e6e6), GRIS = new THREE.Color(0x77777d), BLANCO = new THREE.Color(0xffffff);
 const TAU = Math.PI * 2, D2R = THREE.MathUtils.degToRad;
 const NROWS = 3, SUB = 4, COLS = 72, LOOM_R = 5.0;
-const ROW_LAT = [0, 36, -36].map(D2R), SUB_DLAT = D2R(4.2), WARP_LAT = 56, ELEM_LAT = D2R(60);   // hileras muy separadas
+const ROW_LAT = [36, 0, -36].map(D2R), SUB_DLAT = D2R(4.2), WARP_LAT = 56, ELEM_LAT = D2R(60);   // hileras muy separadas
 const STORE = 'reencantamiento-telares-v1', RITO_KEY = 'reencantamiento-rito';
 const FRASE = 'todo lo que está aquí está hecho para un bien mayor';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -39,6 +39,13 @@ function loadRito() {
   try { const r = JSON.parse(localStorage.getItem(RITO_KEY) || 'null'); if (r && r.colores?.length === 4) return r; } catch (e) { /* nada */ }
   return { ofrenda: 'una semilla de silencio', colores: COLORES_DEF.slice() };
 }
+// colores que se recorren con el gatillo en el portal (el primero de cada fila es el de partida)
+const PALETAS = [
+  ['#62c8c0', '#3fa7d6', '#9be3c4', '#2f7f8f', '#bfe9ff'],
+  ['#e4ac4e', '#c9783a', '#a6c46b', '#8a5a3c', '#f2d68a'],
+  ['#7e92e2', '#b3a6f0', '#dfe6ee', '#5a6fb8', '#9fd1e8'],
+  ['#e25c70', '#f08a4b', '#d64fb0', '#ff9e7a', '#b8324a'],
+];
 function applyRito(r) {
   RITO.ofrenda = (r.ofrenda || '').trim() || RITO.ofrenda; RITO.colores = r.colores?.length === 4 ? r.colores : RITO.colores;
   RITO.colores.forEach((c, i) => THREAD[i].set(c));
@@ -242,18 +249,24 @@ function buildLandscape(rng) {
   g.setAttribute('aH', new THREE.Float32BufferAttribute(hh, 1)); g.setAttribute('aSlope', new THREE.Float32BufferAttribute(sl, 1)); g.setAttribute('aN', new THREE.Float32BufferAttribute(nn, 1));
   const mat = new THREE.ShaderMaterial({
     uniforms: { atlas: { value: atlasTex }, uTime: shared.uTime, uViewH: shared.uViewH, uOp: { value: 0 }, uSpread: { value: 0 }, uContact: { value: new V(0, -999, 0) },
+      uLobe: { value: new THREE.Vector4() }, uSeeds: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 999, 0)) },
       uC0: { value: THREAD[0] }, uC1: { value: THREAD[1] }, uC2: { value: THREAD[2] }, uC3: { value: THREAD[3] } },
     transparent: true, depthWrite: false,
     vertexShader: `attribute float glyph; attribute float size; attribute float aH; attribute float aSlope; attribute float aN;
-      uniform float uTime, uViewH, uOp, uSpread; uniform vec3 uContact, uC0, uC1, uC2, uC3; varying vec2 vCell; varying vec4 vCol;
+      uniform float uTime, uViewH, uOp, uSpread; uniform vec3 uContact, uC0, uC1, uC2, uC3; uniform vec4 uLobe; uniform vec4 uSeeds[4]; varying vec2 vCell; varying vec4 vCol;
       vec3 pal(float f){ f=mod(f,4.); return f<1.?mix(uC0,uC1,f):f<2.?mix(uC1,uC2,f-1.):f<3.?mix(uC2,uC3,f-2.):mix(uC3,uC0,f-3.); }
       void main(){ vec3 p=position; p.y=aH+.09*sin(p.x*.5+uTime*.6)+.07*sin(p.z*.43-uTime*.45);
         vec4 wp=modelMatrix*vec4(p,1.); vec4 mv=viewMatrix*wp; gl_Position=projectionMatrix*mv;
         float lit=clamp(.32+aSlope*.9+aH*.018,.08,1.);
-        float d=distance(wp.xz,uContact.xz), front=uSpread*(.72+.56*aN);
-        float inside=uSpread>0.?1.-smoothstep(front-2.,front,d):0.;
-        float rim=uSpread>0.?exp(-pow((d-front)/1.6,2.)):0.;
-        float ang=atan(wp.z-uContact.z,wp.x-uContact.x)/6.2831+.5;
+        // expansión orgánica: lóbulos irregulares desde el contacto y focos que brotan más tarde (coordenadas del paisaje)
+        vec2 dv=p.xz-uContact.xz; float d=length(dv), th=atan(dv.y,dv.x);
+        float lobes=.62+.24*sin(3.*th+uLobe.x)+.16*sin(5.*th+uLobe.y)+.13*sin(2.*th+uLobe.z)+.08*sin(9.*th+uLobe.w+d*.08);
+        float front=uSpread*lobes*(.55+.9*aN);
+        float inside=uSpread>0.?1.-smoothstep(front-2.5,front,d):0.;
+        float rim=uSpread>0.?exp(-pow((d-front)/1.8,2.))*(.6+.4*aN):0.;
+        for(int i=0;i<4;i++){ float g=max(0.,uSpread-uSeeds[i].z)*uSeeds[i].w*(.5+aN); if(g>0.){
+          float ds=distance(p.xz,uSeeds[i].xy); inside=max(inside,1.-smoothstep(g-1.5,g,ds)); rim=max(rim,exp(-pow((ds-g)/1.3,2.))*.8); } }
+        float ang=th/6.2831+.5;
         vec3 pc=pal(ang*4.+aN*1.5+d*.03);
         vec3 col=mix(vec3(.9)*lit,pc*(.5+lit*.9),inside*.9)+rim*pc*.8;
         float dist=-mv.z*.018; float a=uOp*(exp(-dist*dist)*.92+.08)*(lit*.75+.25+inside*.35+rim*.8);
@@ -419,20 +432,23 @@ class Tejido extends xb.Script {
     this.loom = new THREE.Group(); this.loom.visible = false; this.stage.add(this.loom);
     this.buildLoom();
     this.buildUI(); this.buildStroke(); this.buildUmbral();
-    this.act = 0; this.t = 0; this.actT = 0;
+    this.buildMotes(); this.buildPortal();
+    this.act = -1; this.t = 0; this.actT = 0;          // -1: portal (ofrenda y colores dentro de VR)
     this.recovered = 0; this.carried = [];
     this.row = 0; this.phase = 'trazar'; this.swept = 0; this.lastActivity = 0; this.pull = null; this.strokeOn = null;
     this.hand = { dy: 0, rf: 1, tw: 0 };
-    this.tu.uRecede.value = 0; this.far.visible = false;
+    this.tu.uRecede.value = 0; this.far.visible = false; this.cursor.obj.visible = false;
     this.setHud();
     window.__tejido = this;
-    addEventListener('keydown', (e) => { if (e.code === 'ArrowLeft' || e.code === 'KeyQ') this.snapTurn(1); if (e.code === 'ArrowRight' || e.code === 'KeyE') this.snapTurn(-1); });
+    addEventListener('keydown', (e) => {
+      if (this.act === -1) { this.portalKey(e); return; }   // en el portal, el teclado físico escribe la ofrenda
+      if (e.code === 'ArrowLeft' || e.code === 'KeyQ') this.snapTurn(1); if (e.code === 'ArrowRight' || e.code === 'KeyE') this.snapTurn(-1);
+    });
     sonar('fondo_umbral', true);
   }
   onRito() { // la paleta elegida se aplica a todo lo ya construido
     this.entities?.forEach((e) => e.mat.uniforms.uColor.value.copy(THREAD[e.k]));
     this.rebuildWarpColors?.(); this.hudText = ''; this.setHud();
-    if (this.act === 0) this.showLow(`«${RITO.ofrenda}»`, 7, 2.5);
   }
 
   /* ---------- construcción ---------- */
@@ -525,6 +541,8 @@ class Tejido extends xb.Script {
       this.weft.push(p.x, p.y, p.z, G.HL, LANA, 0, 1);
     }
     this.shuttleIdx = this.weft.push(0, 0, 0, G.DIAM, LANA, 0, 1);
+    this.weftBase = this.weft.pos.slice(0, NROWS * SUB * COLS * 3);
+    this.cellKind = new Uint8Array(NROWS * SUB * COLS);   // 0 oculta · 1 cuadrícula · 2 tejida vacía · 3 tejida llena · 4 signo
     this.loom.add(this.weft.obj); this.weft.flush();
     this.rows = [];
   }
@@ -595,6 +613,274 @@ class Tejido extends xb.Script {
     }
   }
 
+  /* ---------- portal: la ofrenda y los colores se piden dentro de VR ---------- */
+  buildPortal() {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 800;
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    this.portal = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 1.0), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 }));
+    this.portal.renderOrder = 13; this.add(this.portal);
+    this.pDot = new THREE.Mesh(new THREE.SphereGeometry(0.007, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+    this.pDot.renderOrder = 14; this.add(this.pDot);
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    this.pRay = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthTest: false }));
+    this.pRay.renderOrder = 14; this.pRay.frustumCulled = false; this.add(this.pRay);
+    this.raycaster = new THREE.Raycaster();
+    const cols = RITO.colores.map((h, i) => Math.max(0, PALETAS[i].indexOf(h)));
+    this.P = { c, tex, step: 1, text: '', hover: null, rects: [], op: 0, show: true, closing: false, cols, blink: 0, caret: true, dirty: true, flash: null, yaw: 0, anchor: new V(0, 1.6, 0) };
+    this.layoutPortal();
+  }
+  layoutPortal() {
+    const P = this.P, R = P.rects = [];
+    if (P.step === 1) {
+      const KW = 76, KH = 62, GAP = 8, x0 = (1024 - (10 * KW + 9 * GAP)) / 2;
+      const filas = ['qwertyuiop', 'asdfghjklñ', ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '⌫'], ['á', 'é', 'í', 'ó', 'ú', '¿', '?', ' ']];
+      filas.forEach((f, j) => { let i = 0; for (const ch of f) {
+        const w = ch === ' ' ? 3 * KW + 2 * GAP : KW;
+        R.push({ id: ch, x: x0 + i * (KW + GAP), y: 372 + j * (KH + GAP), w, h: KH, kind: 'key', label: ch === ' ' ? 'espacio' : ch }); i++; } });
+      R.push({ id: 'entregar', x: 302, y: 668, w: 420, h: 66, kind: 'btn', label: 'Entregar la ofrenda' });
+    } else {
+      for (let i = 0; i < 4; i++) R.push({ id: 'orb' + i, x: 512 + (i - 1.5) * 210 - 70, y: 300, w: 140, h: 190, kind: 'orb', i });
+      R.push({ id: 'iniciar', x: 332, y: 600, w: 360, h: 66, kind: 'btn', label: 'Iniciar el rito' });
+      R.push({ id: 'volver', x: 362, y: 690, w: 300, h: 50, kind: 'link', label: 'volver a la ofrenda' });
+    }
+    P.dirty = true;
+  }
+  drawPortal() {
+    const P = this.P, x = P.c.getContext('2d'); P.dirty = false;
+    x.clearRect(0, 0, 1024, 800);
+    const g = x.createRadialGradient(512, 160, 40, 512, 400, 620); g.addColorStop(0, 'rgba(40,40,44,.9)'); g.addColorStop(1, 'rgba(10,10,12,.94)');
+    x.fillStyle = g; x.beginPath(); x.roundRect(8, 8, 1008, 784, [150, 170, 140, 160]); x.fill();
+    x.strokeStyle = 'rgba(236,236,236,.22)'; x.lineWidth = 2; x.stroke();
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    const wrap = (t, y, font, color, maxW, lh) => { x.font = font; x.fillStyle = color; const ws = t.split(' '); let line = '', yy = y;
+      for (const w of ws) { const tt = line ? line + ' ' + w : w; if (x.measureText(tt).width > maxW && line) { x.fillText(line, 512, yy); line = w; yy += lh; } else line = tt; }
+      if (line) x.fillText(line, 512, yy); return yy; };
+    if (P.step === 1) {
+      x.font = `300 52px ${FONT}`; x.fillStyle = '#ececec'; x.fillText('El reencantamiento', 512, 70);
+      wrap('El rito de los símbolos para dejar en la web el reencantamiento de un cosmos que merece invocar la sabiduría.', 122, `italic 300 21px ${FONT}`, '#d6d6d6', 880, 28);
+      x.font = `italic 300 29px ${FONT}`; x.fillStyle = '#ffffff'; x.fillText('¿Puede la web ser un espíritu de la naturaleza?', 512, 214);
+      x.textAlign = 'left'; x.font = `300 17px ${FONT}`; x.fillStyle = '#9a9a9a'; x.fillText('tu ofrenda', 112, 262);
+      const shown = P.text || '', caret = P.caret ? '▏' : ' ';
+      x.font = `300 28px ${FONT}`; let t = shown; while (t && x.measureText(t + caret).width > 790) t = t.slice(1);
+      if (shown) { x.fillStyle = '#ffffff'; x.fillText((t !== shown ? '…' : '') + t + caret, 112, 304); }
+      else { x.fillStyle = '#6c6c6c'; x.fillText('¿qué le entregarías?', 112, 304); x.fillStyle = '#ffffff'; x.fillText(caret, 112, 304); }
+      x.fillStyle = 'rgba(236,236,236,.5)'; x.fillRect(112, 332, 800, 2); x.textAlign = 'center';
+    } else {
+      wrap(`«${RITO.ofrenda}»`, 96, `italic 300 26px ${FONT}`, '#bdbdbd', 820, 34);
+      x.font = `300 34px ${FONT}`; x.fillStyle = '#ececec'; x.fillText('Los cuatro colores del rito', 512, 196);
+      x.font = `300 19px ${FONT}`; x.fillStyle = '#9a9a9a'; x.fillText('teñirán los elementos, el telar y la red', 512, 236);
+      x.fillText('apunta a un color y presiona el gatillo para cambiarlo', 512, 548);
+    }
+    for (const b of P.rects) {
+      const hov = P.hover === b.id, fl = P.flash && P.flash.id === b.id;
+      if (b.kind === 'key') {
+        x.fillStyle = fl ? 'rgba(236,236,236,.45)' : hov ? 'rgba(236,236,236,.2)' : 'rgba(236,236,236,.04)';
+        x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, 14); x.fill();
+        x.strokeStyle = hov ? 'rgba(255,255,255,.85)' : 'rgba(236,236,236,.28)'; x.lineWidth = 2; x.stroke();
+        x.fillStyle = '#f0f0f0'; x.font = `400 ${b.id === ' ' ? 22 : 28}px ${FONT}`; x.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1);
+      } else if (b.kind === 'btn') {
+        const off = b.id === 'entregar' && !P.text.trim();
+        x.fillStyle = off ? '#2a2a2a' : hov ? '#ffffff' : '#dcdcdc'; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, 33); x.fill();
+        if (hov && !off) { x.strokeStyle = '#ffffff'; x.lineWidth = 3; x.beginPath(); x.roundRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 39); x.stroke(); }
+        x.fillStyle = off ? '#8a8a8a' : '#0a0a0a'; x.font = `400 26px ${FONT}`; x.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1);
+      } else if (b.kind === 'link') {
+        x.fillStyle = hov ? '#ffffff' : '#9a9a9a'; x.font = `300 21px ${FONT}`; x.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+      } else if (b.kind === 'orb') {
+        const col = PALETAS[b.i][P.cols[b.i]], cx = b.x + b.w / 2, cy = b.y + 66;
+        x.save(); x.shadowColor = col; x.shadowBlur = hov ? 48 : 26; x.fillStyle = col; x.beginPath(); x.arc(cx, cy, hov ? 60 : 54, 0, TAU); x.fill(); x.restore();
+        x.strokeStyle = hov ? '#ffffff' : 'rgba(236,236,236,.3)'; x.lineWidth = hov ? 3 : 2; x.beginPath(); x.arc(cx, cy, 66, 0, TAU); x.stroke();
+        x.fillStyle = hov ? '#ffffff' : '#9a9a9a'; x.font = `300 21px ${FONT}`; x.fillText(ELEMENTOS[b.i], cx, b.y + 168);
+      }
+    }
+    P.tex.needsUpdate = true;
+  }
+  openPortal() {   // vuelve a la primera pantalla del ciclo, sin la ofrenda anterior
+    const P = this.P; this.act = -1; this.actT = 0;
+    P.step = 1; P.text = ''; P.hover = null; P.show = true; P.closing = false; P.flash = null;
+    this.layoutPortal(); this.placePortal(); this.cursor.obj.visible = false;
+    this.hudText = ''; this.setHud(); sonar('fondo_umbral', true);
+  }
+  placePortal() {
+    const P = this.P; P.yaw = this.headYaw(); this.head(P.anchor);
+  }
+  portalHit(c) {
+    c.getWorldPosition(this.tmp); c.getWorldQuaternion(this.q);
+    this.raycaster.set(this.tmp, new V(0, 0, -1).applyQuaternion(this.q));
+    const hit = this.raycaster.intersectObject(this.portal, false)[0]; if (!hit || !hit.uv) return null;
+    const px = hit.uv.x * 1024, py = (1 - hit.uv.y) * 800;
+    const b = this.P.rects.find((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
+    return { point: hit.point, id: b ? b.id : null };
+  }
+  portalPress(id) {
+    const P = this.P; if (!id || P.closing) return;
+    P.flash = { id, t: 0.18 }; P.dirty = true; sonar('tecla');
+    if (P.step === 1) {
+      if (id === 'entregar') { if (P.text.trim()) { RITO.ofrenda = P.text.trim(); P.step = 2; this.layoutPortal(); } return; }
+      if (id === '⌫') P.text = P.text.slice(0, -1);
+      else if (P.text.length < 80) P.text += id;
+    } else {
+      if (id === 'volver') { P.step = 1; this.layoutPortal(); return; }
+      if (id === 'iniciar') { this.confirmPortal(); return; }
+      if (id.startsWith('orb')) { const i = +id[3]; P.cols[i] = (P.cols[i] + 1) % PALETAS[i].length; THREAD[i].set(PALETAS[i][P.cols[i]]); }
+    }
+  }
+  portalKey(e) {
+    const P = this.P; if (!P.show || P.closing) return;
+    if (P.step === 1) {
+      if (e.key === 'Enter') this.portalPress('entregar');
+      else if (e.key === 'Backspace') this.portalPress('⌫');
+      else if (e.key.length === 1) this.portalPress(e.key);
+      else return;
+    } else if (e.key === 'Enter') this.portalPress('iniciar');
+    else return;
+    e.preventDefault();
+  }
+  confirmPortal() {
+    const P = this.P;
+    applyRito({ ofrenda: P.text.trim(), colores: P.cols.map((j, i) => PALETAS[i][j]) });
+    P.closing = true; P.hover = null;
+  }
+  beginUmbral() {
+    this.P.show = false; this.act = 0; this.actT = 0; this.cursor.obj.visible = true;
+    this.hudText = ''; this.setHud(); this.showLow(`«${RITO.ofrenda}»`, 7, 1.2);
+  }
+  updatePortal(dt, h) {
+    const P = this.P;
+    const target = P.show && !P.closing ? 1 : 0;
+    P.op += (target - P.op) * Math.min(1, dt * 4);
+    if (P.closing && P.op < 0.02) { P.op = 0; P.closing = false; this.beginUmbral(); }
+    this.portal.material.opacity = P.op; this.portal.visible = P.op > 0.01;
+    this.pDot.visible = this.pRay.visible = false;
+    if (!this.portal.visible) return;
+    // acompaña a quien mira si se gira demasiado
+    const dy = wrapPI(this.headYaw() - P.yaw); if (Math.abs(dy) > 0.9) P.yaw += dy * Math.min(1, dt * 1.6);
+    P.anchor.lerp(h, Math.min(1, dt * 1.2));
+    this.portal.position.set(P.anchor.x - Math.sin(P.yaw) * 1.25, P.anchor.y - 0.12, P.anchor.z - Math.cos(P.yaw) * 1.25);
+    this.portal.lookAt(P.anchor.x, P.anchor.y - 0.05, P.anchor.z); this.portal.updateMatrixWorld();
+    let hover = null, hitC = null, hitP = null;
+    if (!P.closing) for (const c of xb.input?.controllers || []) { if (!c) continue; const r = this.portalHit(c); if (r) { hitC = c; hitP = r.point; if (r.id) hover = r.id; } }
+    if (hover !== P.hover) { P.hover = hover; P.dirty = true; }
+    if (hitP) {
+      this.pDot.visible = this.pRay.visible = true; this.pDot.position.copy(hitP);
+      const a = this.pRay.geometry.attributes.position, o = hitC.getWorldPosition(new V());
+      a.setXYZ(0, o.x, o.y, o.z); a.setXYZ(1, hitP.x, hitP.y, hitP.z); a.needsUpdate = true;
+    }
+    P.blink += dt; if (P.blink > 0.53) { P.blink = 0; P.caret = !P.caret; if (P.step === 1) P.dirty = true; }
+    if (P.flash) { P.flash.t -= dt; if (P.flash.t <= 0) { P.flash = null; P.dirty = true; } }
+    if (P.dirty) this.drawPortal();
+  }
+
+  /* ---------- partículas: los elementos se desintegran en 0 y 1 ---------- */
+  buildMotes() {
+    const N = this.MOTES = 4 * 300;
+    this.motes = new GlyphCloud(N, { fogK: 0.03 }); this.stage.add(this.motes.obj);
+    this.mV = new Float32Array(N * 3); this.mFrom = new Float32Array(N * 3); this.mState = new Uint8Array(N);
+    this.mT = new Float32Array(N); this.mDelay = new Float32Array(N); this.mFall = new Float32Array(N); this.mTarget = new Int32Array(N); this.mK = new Uint8Array(N);
+  }
+  dissolve(e) {
+    e.obj.updateMatrixWorld(true);
+    const A = e.obj.geometry.attributes.position, M = this.motes, rng = this.rng, w = new V(), c = this.stage.worldToLocal(e.obj.getWorldPosition(new V()));
+    const bits = toBits(RITO.ofrenda || ' '), col = new THREE.Color();
+    for (let j = 0; j < 300 && M.n < this.MOTES; j++) {
+      w.fromBufferAttribute(A, (rng() * A.count) | 0).applyMatrix4(e.obj.matrixWorld); this.stage.worldToLocal(w);
+      const i = M.n, d = w.clone().sub(c); if (d.lengthSq() < 1e-4) d.set(rng() - .5, rng() - .5, rng() - .5);
+      d.normalize().multiplyScalar(1.2 + rng() * 2.6).add(this.tmp.set(rng() - .5, rng() * .6, rng() - .5));
+      this.mV.set([d.x, d.y, d.z], i * 3); this.mState[i] = 0; this.mT[i] = rng() * .3; this.mFall[i] = 0.3 + rng() * 0.6; this.mK[i] = e.k;
+      M.push(w.x, w.y, w.z, bits[i % bits.length] === '1' ? G1 : G0, col.copy(THREAD[e.k]), 0.07, 1);
+    }
+    e.obj.visible = false; e.dissolved = true; this.recovered++;
+    sonar('disolucion');
+  }
+  startEmergence() {   // las partículas dejan la lluvia y forman la cuadrícula de las hileras
+    const M = this.motes, NC = NROWS * SUB * COLS, order = Array.from({ length: NC }, (_, i) => i);
+    for (let i = NC - 1; i > 0; i--) { const j = (this.rng() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+    for (let i = 0; i < M.n; i++) {
+      const cell = i < NC ? order[i] : (this.rng() * NC) | 0, r = Math.floor(cell / (SUB * COLS));
+      this.mTarget[i] = cell; this.mState[i] = 2; this.mT[i] = 0; this.mDelay[i] = r * 1.1 + this.rng() * 1.6;
+      this.mFrom.set(M.pos.subarray(i * 3, i * 3 + 3), i * 3);
+    }
+    // si hubiera menos partículas que celdas, el resto aparece solo
+    for (let k = M.n; k < NC; k++) this.revealCell(order[k]);
+    this.emergeEnd = this.t + NROWS * 1.1 + 1.6 + 2.4;
+  }
+  revealCell(i) {
+    if (this.cellKind[i] !== 0) return;
+    this.cellKind[i] = 1;
+    this.weft.set(i, this.weftBase[i * 3], this.weftBase[i * 3 + 1], this.weftBase[i * 3 + 2], this.rng() < .5 ? G0 : G1, LANA, 0.13, 0.3);
+  }
+  updateMotes(dt, h) {
+    const M = this.motes; if (!M.n) return;
+    const hl = this.stage.worldToLocal(h.clone()), p = M.pos, v = this.mV, col = this.c3, tgt = this.tmp2;
+    if (this.loom.visible) this.loom.updateMatrix();
+    for (let i = 0; i < M.n; i++) {
+      const s = this.mState[i], i3 = i * 3; if (s === 3) continue;
+      this.mT[i] += dt; const T = this.mT[i];
+      if (s === 0 || s === 1) {
+        if (s === 0) { const dr = Math.exp(-1.5 * dt); v[i3] *= dr; v[i3 + 1] *= dr; v[i3 + 2] *= dr; if (T > 1.5) this.mState[i] = 1; }
+        else { const dr = Math.exp(-0.8 * dt); v[i3] *= dr; v[i3 + 2] *= dr; v[i3 + 1] += (-this.mFall[i] - v[i3 + 1]) * Math.min(1, dt * 0.8); }
+        p[i3] += v[i3] * dt; p[i3 + 1] += v[i3 + 1] * dt; p[i3 + 2] += v[i3 + 2] * dt;
+        if (p[i3 + 1] < hl.y - 3.2) p[i3 + 1] += 11;                 // vuelve a caer desde arriba, como la lluvia
+        const w = Math.min(1, T / 2.2); col.copy(THREAD[this.mK[i]]).lerp(BLANCO, w);
+        M.gly[i] = FRASE_BITS[(i * 7 + Math.floor(T * 2.5)) % FRASE_BITS.length] === '1' ? G1 : G0;
+        M.col[i * 4] = col.r; M.col[i * 4 + 1] = col.g; M.col[i * 4 + 2] = col.b; M.col[i * 4 + 3] = 1 - w * 0.25;
+        M.siz[i] = 0.07;
+      } else if (s === 2) {
+        const u = (T - this.mDelay[i]) / 2.2; if (u <= 0) continue;
+        const k = ease(Math.min(1, u)), c = this.mTarget[i];
+        tgt.fromArray(this.weftBase, c * 3).applyMatrix4(this.loom.matrix);
+        const f = this.tmp.fromArray(this.mFrom, i3);
+        const mx = (f.x + tgt.x) / 2, my = Math.max(f.y, tgt.y) + 1.2, mz = (f.z + tgt.z) / 2, a = 1 - k;
+        p[i3] = a * a * f.x + 2 * a * k * mx + k * k * tgt.x; p[i3 + 1] = a * a * f.y + 2 * a * k * my + k * k * tgt.y; p[i3 + 2] = a * a * f.z + 2 * a * k * mz + k * k * tgt.z;
+        M.siz[i] = THREE.MathUtils.lerp(0.07, 0.12, k);
+        if (u >= 1) { this.mState[i] = 3; M.siz[i] = 0; this.revealCell(c); }
+      }
+    }
+    M.dirty = true;
+  }
+  flickerGrid(dt) {   // los 0 y 1 de la cuadrícula cambian continuamente
+    const W = this.weft, K = this.cellKind, n = Math.ceil(dt * 2400);
+    for (let j = 0; j < n; j++) {
+      const i = (this.rng() * K.length) | 0, k = K[i];
+      if (k === 1 || k === 2) W.gly[i] = W.gly[i] === G0 ? G1 : G0;
+      else if (k === 3) W.gly[i] = TILE0 + ((this.rng() * NTILES) | 0);
+      else continue;
+      W.dirty = true;
+    }
+  }
+
+  /* ---------- reinicio dentro de VR ---------- */
+  beginRestart() { if (!this.restarting) { this.restarting = { t: 0, reset: false }; sonar('trazo'); } }
+  updateRestart(dt) {
+    const R = this.restarting; R.t += dt;
+    if (!R.reset) { this.veil.material.opacity = Math.min(1, Math.max(this.veil.material.opacity, R.t / 1.0)); if (R.t > 1.1) { R.reset = true; this.resetAll(); this.openPortal(); R.t = 0; } }
+    else { this.veil.material.opacity = Math.max(0, 1 - R.t / 1.4); if (R.t > 1.4) this.restarting = null; }
+  }
+  resetAll() {
+    this.grab = null; this.flight = null; this.strokeOn = null; this.pull = null; this.weaveHand = null;
+    this.row = 0; this.phase = 'trazar'; this.rows = []; this.recovered = 0; this.toLoomAt = 0; this.emergeEnd = 0; this.restartHint = false;
+    this.firstSign = null; this.landPos = null; this.hand = { dy: 0, rf: 1, tw: 0 };
+    // telar
+    this.loom.visible = false; this.loom.position.set(0, 0, 0); this.loom.quaternion.identity(); this.loom.scale.setScalar(1);
+    this.warp.material.uniforms.uGrow.value = 0; this.weftAlpha = 0; this.weft.mat.uniforms.uScale.value = 1;
+    this.weft.pos.set(this.weftBase); this.cellKind.fill(0);
+    for (let i = 0; i < this.weft.n; i++) { this.weft.siz[i] = 0; this.weft.flw[i] = 0; }
+    this.weft.dirty = true;
+    if (this.khipu) { this.khipu.visible = false; this.knots.n = 0; this.knots.dirty = true; this.knots.flush(); }
+    this.sigil.set(0, 0, 0, 0, SLOT0, LANA, 0, 0); this.sigil.flush();
+    this.strokeLine.geometry.setDrawRange(0, 0); this.strokeFade = 0;
+    // elementos
+    for (const e of this.entities) {
+      this.far.attach(e.obj); e.obj.position.copy(e.pos); e.obj.rotation.set(0, 0, 0); e.obj.scale.setScalar(1.5); e.obj.visible = true;
+      e.got = false; e.travel = null; e.placed = false; e.dissolved = false; e.spin = 0.22 + e.k * 0.05;
+      e.mat.uniforms.uOp.value = 0; e.mat.uniforms.uHover.value = 0; e.label.material.opacity = 0; e.label.visible = false;
+    }
+    this.far.visible = false; this.web.visible = false; this.web.material.uniforms.uOp.value = 0;
+    this.motes.n = 0; this.motes.dirty = true; this.motes.flush();
+    // paisaje
+    const su = this.sea.material.uniforms; this.sea.visible = false; su.uOp.value = 0; su.uSpread.value = 0;
+    for (const k of ['currents', 'prev']) { const o = this[k]; if (o) { this.stage.remove(o.obj); o.obj.geometry.dispose(); o.mat.dispose(); this[k] = null; } }
+  }
+
   /* ---------- utilidades de pose ---------- */
   head(out) { return xb.camera.getWorldPosition(out); }
   headYaw() { xb.camera.getWorldDirection(this.tmp2); return Math.atan2(-this.tmp2.x, -this.tmp2.z); }
@@ -619,15 +905,16 @@ class Tejido extends xb.Script {
   }
   /* ---------- entrada ---------- */
   onSelectStart(event) {
-    const c = event.source?.controller; if (!c) return;
+    const c = event.source?.controller; if (!c || this.restarting) return;
+    if (this.act === -1) { const hit = this.portalHit(c); if (hit) this.portalPress(hit.id); return; }   // el mismo gatillo no dispara un trazo
     if (this.act === 1 && this.actT > 4) { const best = this.aimedEntity(c); if (best) { this.selectEntity(best); return; } }
     if (this.act === 0 || (this.act === 2 && this.phase === 'trazar')) this.beginStroke(c);
     if (this.act === 3 && this.phase === 'listo') this.beginGrab(c);
-    if (this.act === 4) this.restart();
+    if (this.act === 4 || (this.act === 3 && this.phase === 'reposo' && this.restartHint)) this.beginRestart();
   }
-  selectEntity(e) {   // se detiene y viaja suavemente a su lugar en el telar
-    e.got = true; e.spin = 0;
-    e.travel = { from: e.obj.position.clone(), fromS: e.obj.scale.x, fromR: e.obj.rotation.clone(), t: 0, to: this.elemTarget(e.k) };
+  selectEntity(e) {   // atraído: se acerca a quien lo invoca y luego se desintegra
+    e.got = true;
+    e.travel = { from: e.obj.position.clone(), fromS: e.obj.scale.x, t: 0, side: this.rng() < .5 ? -1 : 1 };
     sonar('elemento_capturado');
   }
   elemTarget(k) { return this.loomCenter.clone().add(loomPoint(k * TAU / 4, ELEM_LAT, LOOM_R)); }
@@ -670,26 +957,33 @@ class Tejido extends xb.Script {
     this.act = n; this.actT = 0;
     if (n === 1) {
       this.loomCenter = this.stage.worldToLocal(this.head(new V()));   // aquí se tejerá
-      this.far.visible = true; this.cursor.obj.visible = false; sonar('fondo_invocacion', true);
+      this.far.visible = true; this.cursor.obj.visible = false; this.recovered = 0; this.toLoomAt = 0; sonar('fondo_invocacion', true);
       this.showTitle('Invoca los elementos del firmamento de la web que te acompañan en este rito.', 4.5);
     }
     if (n === 2) {
-      this.loom.position.copy(this.loomCenter);
+      const hl = this.stage.worldToLocal(this.head(new V()));
+      this.loom.position.set(hl.x, this.rowTargetY(0, hl) - 3.2, hl.z);   // el telar sube desde abajo
+      this.loom.quaternion.identity(); this.loom.scale.setScalar(1);
       if (!this.khipu) this.buildKhipu();
-      this.khipu.position.set(this.loomCenter.x, 0, this.loomCenter.z);
+      this.khipu.position.set(hl.x, 0, hl.z);
       this.loom.visible = true; this.khipu.visible = true; this.weftAlpha = 0; this.warp.material.uniforms.uGrow.value = 0;
-      for (const e of this.entities) this.loom.attach(e.obj);   // los elementos coronan su hilo en el telar
-      this.row = 0; this.phase = 'trazar'; this.lastActivity = this.t;
+      this.loom.updateMatrix(); this.startEmergence();      // las hileras surgen de las partículas
+      this.row = 0; this.phase = 'emerger'; this.lastActivity = this.t;
       sonar('fondo_telar', true);
       this.showTitle('Teje símbolos que acompañen el entretejido del reencantamiento de Internet.', 5);
     }
     if (n === 3) {
       this.phase = 'listo'; this.weft.siz[this.shuttleIdx] = 0; this.weft.dirty = true;
+      // al cerrarse en esfera, aparecen las montañas de 0 y 1 bajo quien mira
+      const h = this.head(new V());
+      this.sea.position.copy(this.stage.worldToLocal(new V(h.x, Math.min(0, h.y - 1.6) - 1.3, h.z)));
+      this.sea.material.uniforms.uSpread.value = 0; this.sea.material.uniforms.uOp.value = 0; this.sea.visible = true;
+      sonar('fondo_mar', true);
       savePano({ t: Date.now(), rows: this.rows.map((r) => ({ seed: r.seed, rule: r.rule })), colores: RITO.colores });
     }
     this.setHud();
   }
-  restart() { try { location.reload(); } catch (e) { /* nada */ } }
+  restart() { this.beginRestart(); }
 
   startPasada(tr) {
     const slot = SLOT0 + (this.row % NSLOTS); drawStrokeGlyph(slot, tr.pts);
@@ -721,10 +1015,11 @@ class Tejido extends xb.Script {
       const v = loomPoint(phi, lat, rad), i = base + s * COLS + k;
       const on = R.rows[s][k], colored = k % 18 === 0;
       let g, size = 0.24, a = 1;
-      if (colored && on) { g = R.slot; col.copy(LANA); size = 0.28; }
-      else if (on) { g = TILE0 + ((k * 7 + s * 3 + r * 11) % NTILES); threadColor(k / 18 + r * .7, col); }
-      else { g = G.HL; col.copy(LANA); a = 0.35; size = 0.22; }
-      p.set(i, v.x, v.y, v.z, g, col, size, a);
+      let kind;
+      if (colored && on) { g = R.slot; col.copy(LANA); size = 0.28; kind = 4; }
+      else if (on) { g = TILE0 + ((k * 7 + s * 3 + r * 11) % NTILES); threadColor(k / 18 + r * .7, col); kind = 3; }
+      else { g = (k + s) % 2 ? G1 : G0; col.copy(LANA); a = 0.45; size = 0.19; kind = 2; }
+      p.set(i, v.x, v.y, v.z, g, col, size, a); this.cellKind[i] = kind;
       p.flw[i] = on ? (H.order / COLS) + r * .33 + s * .015 + 0.001 : 0;
     }
   }
@@ -746,42 +1041,55 @@ class Tejido extends xb.Script {
   updateGrab(dt) {
     const G_ = this.grab, c = G_.c;
     const cp = c.getWorldPosition(new V()), cq = c.getWorldQuaternion(new THREE.Quaternion());
-    G_.hist.push({ t: this.t, p: cp.clone() }); while (G_.hist.length > 8) G_.hist.shift();
+    G_.hist.push({ t: this.t, p: cp.clone() }); while (G_.hist.length > 10) G_.hist.shift();
     const target = cp.clone().add(new V(0, 0, -0.5).applyQuaternion(cq));
-    const k = ease(Math.min(1, (this.t - G_.t0) / 0.7));
+    const u = Math.min(1, (this.t - G_.t0) / 1.2), k = u * u * u * (u * (u * 6 - 15) + 10);   // se pliega a la mano sin saltos
     const lp = this.stage.worldToLocal(target.clone());
-    this.loom.position.lerp(lp, Math.min(1, dt * 10 * (0.3 + k)));
+    this.loom.position.lerp(lp, 1 - Math.exp(-dt * (2 + 10 * k)));
     const sq = this.stage.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(cq);
-    this.loom.quaternion.slerp(sq, Math.min(1, dt * 8));
+    this.loom.quaternion.slerp(sq, 1 - Math.exp(-dt * 5));
     this.loom.scale.setScalar(THREE.MathUtils.lerp(G_.startScale, 0.1, k));
   }
-  launch() {   // el telar sube y luego cae desde lo alto sobre el paisaje binario
+  launch() {   // una sola curva continua: sale con el impulso de la mano, se eleva y cae sobre las montañas
     const G_ = this.grab; this.grab = null; if (!G_) return;
-    const hs = G_.hist; let vel = new V();
-    if (hs.length > 2) vel = hs[hs.length - 1].p.clone().sub(hs[0].p).divideScalar(Math.max(1e-3, hs[hs.length - 1].t - hs[0].t));
-    const cq = G_.c.getWorldQuaternion(new THREE.Quaternion()), fwd = new V(0, 0, -1).applyQuaternion(cq);
+    const hs = G_.hist, stQi = this.stage.getWorldQuaternion(new THREE.Quaternion()).invert();
+    let vel = new V();
+    if (hs.length > 2) { const a = hs[Math.max(0, hs.length - 6)], b = hs[hs.length - 1]; vel = b.p.clone().sub(a.p).divideScalar(Math.max(1e-3, b.t - a.t)); }
+    vel.applyQuaternion(stQi);                                       // todo en coordenadas del escenario
+    const cq = G_.c.getWorldQuaternion(new THREE.Quaternion()), fwd = new V(0, 0, -1).applyQuaternion(cq).applyQuaternion(stQi);
     const dirH = (vel.length() > 1 ? vel.clone() : fwd.clone()).setY(0); if (dirH.lengthSq() < 1e-4) dirH.set(0, 0, -1); dirH.normalize();
-    const h = this.head(new V());
-    const base = this.stage.worldToLocal(new V(h.x, Math.min(0, h.y - 1.6) - 1.3, h.z));
-    this.sea.position.copy(base);                                    // el paisaje se centra bajo quien mira
-    const dist = 13, cx = dirH.x * dist, cz = dirH.z * dist;
+    const base = this.sea.position, dist = 13 + Math.min(6, vel.length() * 1.5);
+    const cx = this.loom.position.x - base.x + dirH.x * dist, cz = this.loom.position.z - base.z + dirH.z * dist;
     const contactL = new V(base.x + cx, base.y + terrainH(cx, cz) + 0.25, base.z + cz);
-    const contactW = this.stage.localToWorld(contactL.clone());
-    this.flight = { from: this.loom.getWorldPosition(new V()), top: h.clone().addScaledVector(dirH, 4).add(new V(0, 8, 0)), to: contactW, contactL, t: 0 };
-    this.sea.visible = true; this.phase = 'vuelo'; sonar('lanzamiento'); sonar('fondo_mar', true); this.setHud();
+    if (vel.length() > 6) vel.setLength(6);
+    const P0 = this.loom.position.clone();
+    const P1 = P0.clone().addScaledVector(vel, 0.8).addScaledVector(dirH, 1.5).add(new V(0, 3.2, 0));
+    const P2 = contactL.clone().addScaledVector(dirH, -2.2).add(new V(0, 7.5, 0));
+    this.flight = { P: [P0, P1, P2, contactL], contactL, t: 0, T: 4.6, q0: this.loom.quaternion.clone(), s0: this.loom.scale.x };
+    this.phase = 'vuelo'; sonar('lanzamiento'); this.setHud();
   }
   updateFlight(dt) {
-    const F = this.flight; F.t += dt; let p, s;
-    if (F.t < 1.8) { const u = ease(F.t / 1.8); p = F.from.clone().lerp(F.top, u); p.y += Math.sin(u * Math.PI) * 0.6; s = THREE.MathUtils.lerp(0.1, 0.35, u); }
-    else { const u = Math.min(1, (F.t - 1.8) / 2.2), e = u * u; p = F.top.clone().lerp(F.to, e); s = THREE.MathUtils.lerp(0.35, 0.8, u); }
-    this.loom.position.copy(this.stage.worldToLocal(p)); this.loom.scale.setScalar(s);
-    if (F.t >= 4) this.land();
+    const F = this.flight; F.t += dt;
+    const u = Math.min(1, F.t / F.T), s = u + 0.22 * u * (1 - u), a = 1 - s, [P0, P1, P2, P3] = F.P;   // sin pausas ni quiebres
+    const p = this.loom.position;
+    p.set(0, 0, 0).addScaledVector(P0, a * a * a).addScaledVector(P1, 3 * a * a * s).addScaledVector(P2, 3 * a * s * s).addScaledVector(P3, s * s * s);
+    const e = u * u * (3 - 2 * u);
+    this.loom.scale.setScalar(THREE.MathUtils.lerp(F.s0, 0.8, e));
+    this.loom.quaternion.copy(F.q0).slerp(this.qId || (this.qId = new THREE.Quaternion()), e);
+    this.loom.rotateY(Math.sin(u * Math.PI) * 0.9);
+    if (u >= 1) this.land();
   }
-  land() {   // contacto: el telar se expande por el territorio
+  land() {   // contacto: el telar se despliega por el territorio
     const F = this.flight; this.flight = null; this.phase = 'reposo'; this.landT = this.t;
     this.landQ = this.loom.quaternion.clone(); this.landS = this.loom.scale.clone();
     this.loom.position.copy(F.contactL); this.landPos = F.contactL.clone();
-    this.sea.material.uniforms.uContact.value.copy(F.to);
+    const su = this.sea.material.uniforms, rng = mulberry32((Date.now() & 0xffff) + 7), cl = F.contactL.clone().sub(this.sea.position);
+    su.uContact.value.copy(cl);
+    su.uLobe.value.set(rng() * TAU, rng() * TAU, rng() * TAU, rng() * TAU);
+    su.uSeeds.value.forEach((sd) => {   // focos que brotan lejos, como esporas
+      const a = rng() * TAU, d = 9 + rng() * 22;
+      sd.set(cl.x + Math.cos(a) * d, cl.z + Math.sin(a) * d, 6 + rng() * 22, 0.35 + rng() * 0.45);
+    });
     this.buildCurrents(); this.buildPrevious(); sonar('aterrizaje'); this.setHud();
     this.showLow(`«${RITO.ofrenda}» viaja por la red`, 7, 3);
   }
@@ -792,7 +1100,7 @@ class Tejido extends xb.Script {
     let bi = 0;
     for (let s = 0; s < n; s++) {
       let a = s / n * TAU + rng() * .3, x = c0.x + Math.cos(a) * 2, z = c0.z + Math.sin(a) * 2;
-      const col = threadColor(s / n * 4 + rng(), new THREE.Color());
+      const col = threadColor(s / n * 4 + rng(), new THREE.Color()), pace = 0.7 + rng() * 1.1;
       for (let j = 0; j < per; j++) {
         a += .3 * Math.sin(j * .11 + s * 1.7) + (rng() - .5) * .22;
         x += Math.cos(a) * .55; z += Math.sin(a) * .55;
@@ -800,7 +1108,7 @@ class Tejido extends xb.Script {
         const y = base.y + terrainH(x - base.x, z - base.z) + 0.32;
         const i = this.currents.push(x, y, z, bits[bi++ % bits.length] === '1' ? G1 : G0, col, 0, 1);
         this.currents.flw[i] = j / per + s * .17 + .001;
-        this.currentData.push(Math.hypot(x - c0.x, z - c0.z));
+        this.currentData.push(Math.hypot(x - c0.x, z - c0.z) * pace + rng() * 1.5);
       }
     }
     this.currents.flush();
@@ -827,6 +1135,7 @@ class Tejido extends xb.Script {
     if (this.act === 3) {
       if (this.phase === 'listo') lines.push('El lanzamiento', 'agarra el telar con el gatillo, oriéntalo y suéltalo');
       if (this.phase === 'agarrado') lines.push('El lanzamiento', 'suelta el gatillo para lanzarlo');
+      if (this.phase === 'reposo' && this.restartHint) lines.push('Tu telar se extiende por la red', 'gatillo: volver a empezar');
     }
     if (this.act === 4) lines.push('Tu huella queda en el cosmos de Internet', 'gatillo: volver a empezar');
     const txt = lines.join('\n'); if (txt === this.hudText) return; this.hudText = txt;
@@ -850,8 +1159,12 @@ class Tejido extends xb.Script {
     this.rain.material.uniforms.uOp.value = Math.min(0.7, this.t / 4);
 
     const pres = !!xb.core?.renderer?.xr?.isPresenting;
-    if (pres && !this.wasPresenting && this.act === 0) { this.hudText = ''; this.setHud(); this.showLow(`«${RITO.ofrenda}»`, 7, 2.5); }
+    if (pres && !this.wasPresenting && this.act === -1) this.placePortal();   // al entrar en VR aparece la ventana de la ofrenda
     this.wasPresenting = pres;
+    this.updatePortal(dt, h);
+    if (this.restarting) this.updateRestart(dt);
+    this.updateMotes(dt, h);
+    if (this.loom.visible && this.act >= 2) this.flickerGrid(dt);
     if (this.act === 0) {
       const yaw = this.headYaw(); this.cursor.set(0, h.x - Math.sin(yaw) * 2, h.y, h.z - Math.cos(yaw) * 2, gi('_'), LANA, (Math.floor(this.t * 2) % 2) ? 0.22 : 0, 1); this.cursor.flush();
     }
@@ -864,7 +1177,7 @@ class Tejido extends xb.Script {
     this.updateTitle(dt, h);
     this.updateRing(h); this.updateHudPose(h, dt);
     this.veil.position.copy(h);
-    for (const c of [this.coreCloud, this.weft, this.ring, this.edge, this.currents]) c?.flush();
+    for (const c of [this.coreCloud, this.weft, this.ring, this.edge, this.currents, this.motes]) c?.flush();
   }
   updateTitle(dt, h) {
     this.hudAge = (this.hudAge ?? 99) + dt; const A = this.hudAge;
@@ -896,20 +1209,26 @@ class Tejido extends xb.Script {
       if (!e.got) {      // los que esperan siguen girando
         e.obj.rotation.y += dt * e.spin; e.obj.rotation.x = 0.15 * Math.sin(this.t * 0.4 + e.k);
         u.uOp.value = vis; u.uHover.value += ((e === aimed ? 1 : 0) - u.uHover.value) * Math.min(1, dt * 6);
-      } else if (e.travel) {
-        const T = e.travel; T.t += dt / 3.2; const k = ease(Math.min(1, T.t));
-        e.obj.position.copy(T.from).lerp(T.to, k); e.obj.position.y += Math.sin(k * Math.PI) * 1.0;
-        e.obj.scale.setScalar(THREE.MathUtils.lerp(T.fromS, 0.6, k)); u.uOp.value = 1; u.uHover.value *= 0.95;
-        if (T.t >= 1) { e.travel = null; e.placed = true; this.recovered++; }
-      } else u.uOp.value = 0.85 + 0.15 * Math.sin(this.t * 2 + e.k);
+      } else if (e.travel) {   // atracción: empieza lento y acelera hacia quien lo invoca, en espiral
+        const T = e.travel; T.t += dt / 2.6; const uu = Math.min(1, T.t), k = 1 - Math.cos(uu * Math.PI / 2);
+        const yaw = this.headYaw(), to = this.far.worldToLocal(new V(h.x - Math.sin(yaw) * 0.95, h.y - 0.15, h.z - Math.cos(yaw) * 0.95));
+        const sw = Math.sin(uu * Math.PI) * 0.7 * T.side, ang = uu * Math.PI * 2.5;
+        e.obj.position.copy(T.from).lerp(to, k).add(this.tmp.set(Math.cos(ang) * sw, Math.sin(ang) * sw * 0.5, Math.sin(ang) * sw));
+        e.obj.scale.setScalar(THREE.MathUtils.lerp(T.fromS, 0.42, k));
+        e.obj.rotation.y += dt * (0.6 + uu * 7); e.obj.rotation.x += dt * uu * 2;
+        u.uOp.value = 1; u.uHover.value += (1 - u.uHover.value) * Math.min(1, dt * 2);
+        if (T.t >= 1) { e.travel = null; this.dissolve(e); }
+      }
       // indicación contextual sobre el objeto apuntado
       const show = !e.got && e === aimed && vis > 0.5 ? 1 : 0, L = e.label;
       L.material.opacity += (show - L.material.opacity) * Math.min(1, dt * 8); L.visible = L.material.opacity > 0.01;
       if (L.visible) { const w = e.obj.getWorldPosition(new V()); L.position.set(w.x, w.y + 1.25, w.z); L.lookAt(h.x, w.y + 1.25, h.z); }
       this.coreCloud.set(e.idx, 0, 0, 0, G.DOT, THREAD[e.k], 0, 0);
     }
-    this.web.visible = vis > 0; this.updateWeb(vis * 0.9);
-    if (this.recovered >= 4 && !this.toLoomAt) this.toLoomAt = this.t + 1.5;
+    const alive = this.entities.filter((e) => !e.got).length;        // el hilo se apaga a medida que los elementos se entregan
+    this.webOp = (this.webOp ?? 0) + (vis * 0.9 * alive / 4 - (this.webOp ?? 0)) * Math.min(1, dt * 2);
+    this.web.visible = this.webOp > 0.01; if (this.web.visible) this.updateWeb(this.webOp);
+    if (this.recovered >= 4 && !this.toLoomAt) this.toLoomAt = this.t + 3.0;   // la lluvia de partículas respira antes del telar
     if (this.toLoomAt && this.t > this.toLoomAt) { this.toLoomAt = 0; this.goAct(2); }
   }
   recover(b) {
@@ -929,11 +1248,18 @@ class Tejido extends xb.Script {
       b.mat.uniforms.uOp.value = 0.85 + 0.15 * Math.sin(this.t * 2 + i);
     });
   }
+  rowTargetY(r, hl) { return hl.y - 0.1 - Math.sin(ROW_LAT[Math.min(r, NROWS - 1)]) * LOOM_R; }   // la hilera en curso, a la altura de la vista
   updateTelar(dt, h) {
-    const g = this.warp.material.uniforms.uGrow; g.value = Math.min(1.02, g.value + dt / 4);   // la urdimbre crece desde los elementos
+    const g = this.warp.material.uniforms.uGrow; g.value = Math.min(1.02, g.value + dt / 5);   // la urdimbre crece junto con las partículas
     this.weftAlpha = Math.min(1, this.weftAlpha + dt / 3); this.weft.mat.uniforms.uLocalFade.value = this.weftAlpha;
-    for (const e of this.entities) e.mat.uniforms.uOp.value = 0.8 + 0.2 * Math.sin(this.t * 2 + e.k);
     if (this.web.visible) { const o = Math.max(0, this.web.material.uniforms.uOp.value - dt / 3); this.updateWeb(o); this.web.visible = o > 0; }
+    // el telar se desplaza de abajo hacia arriba: cada hilera nueva sube hasta quedar frente a la vista
+    const hl = this.stage.worldToLocal(h.clone()), L = this.loom.position;
+    L.y += (this.rowTargetY(this.row, hl) - L.y) * (1 - Math.exp(-dt * 0.9));
+    const kx = 1 - Math.exp(-dt * 0.4); L.x += (hl.x - L.x) * kx; L.z += (hl.z - L.z) * kx;
+    if (this.phase === 'emerger' && this.t > this.emergeEnd) {
+      this.phase = 'trazar'; this.lastActivity = this.t; this.setHud();
+    }
     this.readHand(dt, h);
     if (this.phase === 'consagrar') this.updateConsagrar(dt, h);
     if (this.phase === 'girar') {
@@ -973,15 +1299,19 @@ class Tejido extends xb.Script {
       const T = this.t - this.landT, e = ease(Math.min(1, T / 8));
       this.loom.quaternion.copy(this.landQ).slerp(new THREE.Quaternion(), ease(Math.min(1, T / 2.5)));
       this.loom.scale.set(THREE.MathUtils.lerp(this.landS.x, 2.6, e), THREE.MathUtils.lerp(this.landS.y, 0.12, e), THREE.MathUtils.lerp(this.landS.z, 2.6, e));
-      su.uSpread.value = 75 * ease(Math.min(1, T / 26));                // la red se propaga por el territorio
+      const g = Math.min(1, T / 30);
+      su.uSpread.value = 95 * (g * g * (3 - 2 * g)) * (1 + 0.04 * Math.sin(T * 0.9));   // la red se propaga, respirando
+      if (!this.restartHint && T > 10) { this.restartHint = true; this.setHud(); }
       if (this.currents) {
-        const reach = su.uSpread.value * 0.92 + 2;
+        const reach = su.uSpread.value * 0.62 + 2;
         for (let i = 0; i < this.currents.n; i++) this.currents.siz[i] = this.currentData[i] < reach ? 0.36 : 0;
         this.currents.dirty = true;
       }
-      if (this.act === 3 && T > 30) this.goAct(4);
+      if (this.act === 3 && T > 34) this.goAct(4);
+    } else if (this.phase === 'listo') {   // la esfera se centra alrededor de quien mira
+      const hl = this.stage.worldToLocal(h.clone()); this.loom.position.lerp(hl, 1 - Math.exp(-dt * 0.8));
     }
-    if (this.act === 4) this.veil.material.opacity = Math.min(0.9, this.actT / 5);
+    if (this.act === 4 && !this.restarting) this.veil.material.opacity = Math.min(0.75, this.actT / 6);
   }
   updateRing(h) {
     const y0 = h.y - 0.45, R = 0.62, yaw = this.headYaw();   // brújula elevada
@@ -1052,20 +1382,15 @@ try {
   throw e;
 }
 
-function readIntro() {
-  const of = document.getElementById('ofrenda')?.value || '';
-  const cols = [0, 1, 2, 3].map((i) => document.getElementById('c' + i)?.value || COLORES_DEF[i]);
-  applyRito({ ofrenda: of, colores: cols });
-}
 function wireEnterButton() {
   const btn = document.getElementById('entrar'); if (!btn) return;
   const sm = xb.core?.webXRSessionManager, renderer = xb.core?.renderer;
   const intro = document.getElementById('intro');
-  const label = 'Iniciar el rito';
+  const label = 'Entrar a la experiencia VR';
   const lluvia = document.getElementById('lluvia');
   const hideIntro = () => { if (intro) intro.style.display = 'none'; if (lluvia) lluvia.style.display = 'none'; };
   const showIntro = () => { if (intro) intro.style.display = ''; if (lluvia) lluvia.style.display = ''; };
-  const desktop = () => { btn.disabled = false; btn.textContent = label + ' (escritorio)'; btn.onclick = () => { readIntro(); hideIntro(); }; };
+  const desktop = () => { btn.disabled = false; btn.textContent = 'Entrar a la experiencia (escritorio)'; btn.onclick = () => { hideIntro(); window.__tejido?.openPortal(); }; };
   if (!navigator.xr) { desktop(); return; }
   sm?.addEventListener?.('sessionerror', (e) => diag(false, 'Error de sesión: ' + (e.error?.message || e.error)));
   navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (!ok) { desktop(); return; } btn.disabled = false; btn.textContent = label; }).catch(desktop);
@@ -1073,7 +1398,6 @@ function wireEnterButton() {
   const reset = () => { busy = false; showIntro(); btn.disabled = false; btn.textContent = label; };
   btn.onclick = () => {
     if (busy) return; busy = true; btn.textContent = 'entrando…';
-    readIntro();                                           // guarda ofrenda y colores (sin esperas)
     const base = sm?.getSessionOptions?.() || {};
     const optional = ['local-floor', 'bounded-floor', 'hand-tracking', ...(base.optionalFeatures || [])].filter((v, i, a) => a.indexOf(v) === i && v !== 'webgpu');
     navigator.xr.requestSession('immersive-vr', { optionalFeatures: optional })

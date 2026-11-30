@@ -68,50 +68,17 @@
 <body>
 <canvas id="lluvia" aria-hidden="true"></canvas>
 <main id="intro">
-  <!-- etapa 1: la pregunta y la ofrenda -->
-  <form class="membrana etapa" id="etapa1" onsubmit="return false">
+  <div class="membrana">
     <h1>El reencantamiento</h1>
     <p class="rito">El rito de los símbolos para dejar en la web el reencantamiento de un cosmos que merece invocar la sabiduría.</p>
     <p class="pregunta">¿Puede la web ser un espíritu de la naturaleza?</p>
-    <label class="lab" for="ofrenda">tu ofrenda</label>
-    <input id="ofrenda" maxlength="120" autocomplete="off" placeholder="¿qué le entregarías?">
-    <p class="nota">&nbsp;</p>
-    <button id="continuar" class="boton" type="button">Entregar la ofrenda</button>
-  </form>
-  <!-- etapa 2: la selección cromática, en un espacio propio -->
-  <form class="membrana etapa oculta" id="etapa2" onsubmit="return false" aria-hidden="true">
-    <p class="ofrenda-eco" id="eco"></p>
-    <h2>Los cuatro colores del rito</h2>
-    <p class="nota">teñirán los elementos, el telar y la red</p>
-    <div class="paleta" role="group" aria-label="los cuatro colores del rito">
-      <label class="color"><span class="orbe" style="--c:#62c8c0"><input type="color" id="c0" value="#62c8c0" aria-label="color del agua"></span>agua</label>
-      <label class="color"><span class="orbe" style="--c:#e4ac4e"><input type="color" id="c1" value="#e4ac4e" aria-label="color de la tierra"></span>tierra</label>
-      <label class="color"><span class="orbe" style="--c:#7e92e2"><input type="color" id="c2" value="#7e92e2" aria-label="color del viento"></span>viento</label>
-      <label class="color"><span class="orbe" style="--c:#e25c70"><input type="color" id="c3" value="#e25c70" aria-label="color del fuego"></span>fuego</label>
-    </div>
+    <p class="nota">Ponte el visor. La ofrenda y los colores se eligen dentro de la experiencia.</p>
     <button id="entrar" class="boton" type="button" disabled>cargando…</button>
-    <button id="volver" class="volver" type="button">volver a la ofrenda</button>
-  </form>
+  </div>
 </main>
 <script>
-// Recupera la ofrenda y la paleta guardadas, y anima la lluvia binaria de la portada.
+// Anima la lluvia binaria de la portada.
 (function () {
-  try {
-    var r = JSON.parse(localStorage.getItem('reencantamiento-rito') || 'null');
-    if (r) { if (r.ofrenda) document.getElementById('ofrenda').value = r.ofrenda; (r.colores || []).forEach(function (c, i) { var el = document.getElementById('c' + i); if (el) { el.value = c; el.parentNode.style.setProperty('--c', c); } }); }
-  } catch (e) {}
-  var e1 = document.getElementById('etapa1'), e2 = document.getElementById('etapa2');
-  function etapa(n) {
-    [e1, e2].forEach(function (e, i) { var on = i === n - 1; e.classList.toggle('oculta', !on); e.setAttribute('aria-hidden', on ? 'false' : 'true'); e.inert = !on; });
-    if (n === 2) { var v = document.getElementById('ofrenda').value.trim(); document.getElementById('eco').textContent = v ? '«' + v + '»' : ''; setTimeout(function () { document.getElementById('c0').focus(); }, 400); }
-    else setTimeout(function () { document.getElementById('ofrenda').focus(); }, 400);
-  }
-  e2.inert = true;
-  document.getElementById('continuar').onclick = function () { etapa(2); };
-  document.getElementById('volver').onclick = function () { etapa(1); };
-  document.getElementById('ofrenda').addEventListener('keydown', function (e) { if (e.key === 'Enter') etapa(2); });
-  [0, 1, 2, 3].forEach(function (i) { var el = document.getElementById('c' + i); el.addEventListener('input', function () { el.parentNode.style.setProperty('--c', el.value); }); });
-
   var frase = 'todo lo que está aquí está hecho para un bien mayor';
   var bits = Array.from(new TextEncoder().encode(frase)).map(function (b) { return b.toString(2).padStart(8, '0'); }).join('');
   var cv = document.getElementById('lluvia'), cx = cv.getContext('2d'), cols = [], W, H, size = 16;
