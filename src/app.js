@@ -21,8 +21,8 @@ const COLORES_DEF = ['#62c8c0', '#e4ac4e', '#7e92e2', '#e25c70'];
 const THREAD = COLORES_DEF.map((c) => new THREE.Color(c));       // la paleta del rito (se reemplaza al iniciar)
 const LANA = new THREE.Color(0xe6e6e6), GRIS = new THREE.Color(0x77777d), BLANCO = new THREE.Color(0xffffff);
 const TAU = Math.PI * 2, D2R = THREE.MathUtils.degToRad;
-const NROWS = 3, SUB = 4, COLS = 72, LOOM_R = 4.2;
-const ROW_LAT = [0, 26, -26].map(D2R), SUB_DLAT = D2R(4.2);
+const NROWS = 3, SUB = 4, COLS = 72, LOOM_R = 5.0;
+const ROW_LAT = [0, 36, -36].map(D2R), SUB_DLAT = D2R(4.2), WARP_LAT = 56, ELEM_LAT = D2R(60);   // hileras muy separadas
 const STORE = 'reencantamiento-telares-v1', RITO_KEY = 'reencantamiento-rito';
 const FRASE = 'todo lo que está aquí está hecho para un bien mayor';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -183,7 +183,7 @@ function buildBinaryRain(rng) {
   for (let c = 0; c < 170; c++) {
     const r = 6 + Math.pow(rng(), 0.8) * 22, a = rng() * TAU;
     const x = Math.cos(a) * r, z = Math.sin(a) * r, size = 0.013 * r, step = size * 1.15;
-    const speed = 0.8 + rng() * 2.2, phase = rng() * 40, trail = 1.2 + rng() * 3.5, tn = [0.55, 0.7, 0.85, 1][(rng() * 4) | 0];
+    const speed = 0.22 + rng() * 0.5, phase = rng() * 40, trail = 2.5 + rng() * 4, tn = [0.55, 0.7, 0.85, 1][(rng() * 4) | 0];
     const off = (rng() * FRASE_BITS.length) | 0; let i = 0;
     for (let y = TOP; y > BOTTOM; y -= step) {     // de arriba hacia abajo se lee la frase
       pos.push(x, y, z); gly.push(FRASE_BITS[(off + i++) % FRASE_BITS.length] === '1' ? G1 : G0);
@@ -194,7 +194,7 @@ function buildBinaryRain(rng) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('glyph', new THREE.Float32BufferAttribute(gly, 1));
   g.setAttribute('par', new THREE.Float32BufferAttribute(par, 3)); g.setAttribute('size', new THREE.Float32BufferAttribute(siz, 1)); g.setAttribute('tone', new THREE.Float32BufferAttribute(tone, 1));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { atlas: { value: atlasTex }, uTime: shared.uTime, uViewH: shared.uViewH, uOp: { value: 0.85 }, uTop: { value: TOP }, uSpan: { value: (TOP - BOTTOM) * 1.6 } },
+    uniforms: { atlas: { value: atlasTex }, uTime: shared.uTime, uViewH: shared.uViewH, uOp: { value: 0.7 }, uTop: { value: TOP }, uSpan: { value: (TOP - BOTTOM) * 1.6 } },
     transparent: true, depthWrite: false,
     vertexShader: `attribute float glyph; attribute vec3 par; attribute float size; attribute float tone;
       uniform float uTime, uViewH, uOp, uTop, uSpan; varying vec2 vCell; varying float vA;
@@ -211,35 +211,83 @@ function buildBinaryRain(rng) {
   return pts;
 }
 
-/* ---------------- mar de 0 y 1 ---------------- */
-const WAVE_GLSL = `float wave(vec2 p, float t){ return .13*sin(p.x*.7+p.y*.35+t*.8)+.09*sin(p.x*.23-p.y*.9+t*1.1)+.05*sin((p.x+p.y)*1.7+t*1.7); }`;
-function waveJS(x, z, t) { return .13 * Math.sin(x * .7 + z * .35 + t * .8) + .09 * Math.sin(x * .23 - z * .9 + t * 1.1) + .05 * Math.sin((x + z) * 1.7 + t * 1.7); }
-function buildSea(rng) {
-  const pos = [], gly = [], siz = [];
-  for (let r = 2.5; r < 62;) {
-    const sp = 0.22 + 0.026 * r, n = Math.ceil(TAU * r / sp), a0 = rng() * TAU;
+/* ---------------- paisaje de 0 y 1 con relieve ---------------- */
+function hash2(ix, iz) { let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16; return (n >>> 0) / 4294967296; }
+function vnoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  return (hash2(ix, iz) * (1 - u) + hash2(ix + 1, iz) * u) * (1 - v) + (hash2(ix, iz + 1) * (1 - u) + hash2(ix + 1, iz + 1) * u) * v;
+}
+function fbm(x, z, o = 5) { let s = 0, a = .5, f = 1, n = 0; for (let i = 0; i < o; i++) { s += a * vnoise(x * f + i * 17.3, z * f - i * 9.1); n += a; a *= .5; f *= 2.03; } return s / n; }
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// valle suave cerca de quien mira; cordilleras que crecen con la distancia
+function terrainH(x, z) {
+  const r = Math.hypot(x, z), far = smooth(6, 40, r);
+  const ridge = 1 - Math.abs(fbm(x * .042 + 9, z * .042, 5) * 2 - 1);
+  return fbm(x * .11, z * .11, 3) * 1.8 * (.45 + far) + Math.pow(ridge, 2.3) * 17 * far - .6;
+}
+function buildLandscape(rng) {
+  const pos = [], gly = [], siz = [], hh = [], sl = [], nn = [];
+  for (let r = 2.5; r < 88;) {
+    const sp = 0.3 + 0.03 * r, n = Math.ceil(TAU * r / sp), a0 = rng() * TAU;
     for (let i = 0; i < n; i++) {
-      const a = a0 + i / n * TAU, rr = r + (rng() - .5) * sp * .5;
-      pos.push(Math.cos(a) * rr, 0, Math.sin(a) * rr); gly.push(FRASE_BITS[(i + (r * 13 | 0)) % FRASE_BITS.length] === '1' ? G1 : G0); siz.push(sp * .62);
+      const a = a0 + i / n * TAU, rr = r + (rng() - .5) * sp * .6, x = Math.cos(a) * rr, z = Math.sin(a) * rr, h = terrainH(x, z);
+      const gx = terrainH(x + .5, z) - h, gz = terrainH(x, z + .5) - h;
+      pos.push(x, 0, z); hh.push(h); sl.push(clamp((-gx * .6 + gz * .4) * 1.4 + .15, -1, 1)); nn.push(fbm(x * .09 + 3, z * .09, 2));
+      gly.push(FRASE_BITS[(i + (r * 13 | 0)) % FRASE_BITS.length] === '1' ? G1 : G0); siz.push(sp * .66);
     }
     r += sp;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('glyph', new THREE.Float32BufferAttribute(gly, 1)); g.setAttribute('size', new THREE.Float32BufferAttribute(siz, 1));
+  g.setAttribute('aH', new THREE.Float32BufferAttribute(hh, 1)); g.setAttribute('aSlope', new THREE.Float32BufferAttribute(sl, 1)); g.setAttribute('aN', new THREE.Float32BufferAttribute(nn, 1));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { atlas: { value: atlasTex }, uTime: shared.uTime, uViewH: shared.uViewH, uOp: { value: 0 } },
+    uniforms: { atlas: { value: atlasTex }, uTime: shared.uTime, uViewH: shared.uViewH, uOp: { value: 0 }, uSpread: { value: 0 }, uContact: { value: new V(0, -999, 0) },
+      uC0: { value: THREAD[0] }, uC1: { value: THREAD[1] }, uC2: { value: THREAD[2] }, uC3: { value: THREAD[3] } },
     transparent: true, depthWrite: false,
-    vertexShader: `attribute float glyph; attribute float size; uniform float uTime, uViewH, uOp; varying vec2 vCell; varying float vA; ${WAVE_GLSL}
-      void main(){ vec3 p=position; vec2 q=(modelMatrix*vec4(p,1.)).xz; float h=wave(q,uTime); float s=(wave(q+vec2(.3,0.),uTime)-h)/.3;
-        p.y+=h; vec4 mv=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv;
-        float d=-mv.z*.03; vA=clamp(.3+s*1.6+h*.8,.08,1.)*uOp*(exp(-d*d)*.9+.1);
-        gl_PointSize = vA<.01 ? 0. : min(size*projectionMatrix[1][1]*uViewH*.5/max(-mv.z,.05),90.);
-        vCell=vec2(mod(glyph,${AG}.),floor(glyph/${AG}.)); }`,
-    fragmentShader: `uniform sampler2D atlas; varying vec2 vCell; varying float vA; ${ATLAS_UV}
-      void main(){ float a=texture2D(atlas,atlasUV(vCell,gl_PointCoord)).a; if(a<.3) discard; gl_FragColor=vec4(vec3(.92,.93,.95),vA*a); }`,
+    vertexShader: `attribute float glyph; attribute float size; attribute float aH; attribute float aSlope; attribute float aN;
+      uniform float uTime, uViewH, uOp, uSpread; uniform vec3 uContact, uC0, uC1, uC2, uC3; varying vec2 vCell; varying vec4 vCol;
+      vec3 pal(float f){ f=mod(f,4.); return f<1.?mix(uC0,uC1,f):f<2.?mix(uC1,uC2,f-1.):f<3.?mix(uC2,uC3,f-2.):mix(uC3,uC0,f-3.); }
+      void main(){ vec3 p=position; p.y=aH+.09*sin(p.x*.5+uTime*.6)+.07*sin(p.z*.43-uTime*.45);
+        vec4 wp=modelMatrix*vec4(p,1.); vec4 mv=viewMatrix*wp; gl_Position=projectionMatrix*mv;
+        float lit=clamp(.32+aSlope*.9+aH*.018,.08,1.);
+        float d=distance(wp.xz,uContact.xz), front=uSpread*(.72+.56*aN);
+        float inside=uSpread>0.?1.-smoothstep(front-2.,front,d):0.;
+        float rim=uSpread>0.?exp(-pow((d-front)/1.6,2.)):0.;
+        float ang=atan(wp.z-uContact.z,wp.x-uContact.x)/6.2831+.5;
+        vec3 pc=pal(ang*4.+aN*1.5+d*.03);
+        vec3 col=mix(vec3(.9)*lit,pc*(.5+lit*.9),inside*.9)+rim*pc*.8;
+        float dist=-mv.z*.018; float a=uOp*(exp(-dist*dist)*.92+.08)*(lit*.75+.25+inside*.35+rim*.8);
+        vCol=vec4(col,a); vCell=vec2(mod(glyph,${AG}.),floor(glyph/${AG}.));
+        gl_PointSize = a<.01 ? 0. : min(size*(1.+rim*.5)*projectionMatrix[1][1]*uViewH*.5/max(-mv.z,.05),90.); }`,
+    fragmentShader: `uniform sampler2D atlas; varying vec2 vCell; varying vec4 vCol; ${ATLAS_UV}
+      void main(){ float a=texture2D(atlas,atlasUV(vCell,gl_PointCoord)).a; if(a<.3) discard; gl_FragColor=vec4(vCol.rgb,vCol.a*a); }`,
   });
   const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.visible = false;
   return pts;
+}
+
+/* ---------------- hilo que atraviesa y une a los elementos ---------------- */
+function threadMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: shared.uTime, uOp: { value: 0 } }, transparent: true, depthWrite: false, vertexColors: true, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float aS; uniform float uTime; varying vec3 vC; varying float vP;
+      void main(){ vC=color; vP=pow(fract(aS*3.-uTime*.08),10.); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `uniform float uOp; varying vec3 vC; varying float vP; void main(){ gl_FragColor=vec4(vC*(1.1+vP*1.6),uOp*(.8+vP*.2)); }`,
+  });
+}
+// etiqueta contextual sobre cada objeto
+function makeLabel(text) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.255), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 }));
+  m.renderOrder = 12; m.userData.draw = (t) => {
+    const x = c.getContext('2d'); x.clearRect(0, 0, 512, 96);
+    x.fillStyle = 'rgba(5,5,5,.55)'; x.beginPath(); x.roundRect(4, 14, 504, 68, 34); x.fill();
+    x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 3; x.beginPath(); x.roundRect(26, 32, 30, 34, 9); x.stroke();   // gatillo
+    x.beginPath(); x.moveTo(41, 38); x.lineTo(41, 52); x.stroke();
+    x.fillStyle = '#f2f2f2'; x.font = `400 30px ${FONT}`; x.textBaseline = 'middle'; x.fillText(t, 74, 49); tex.needsUpdate = true;
+  };
+  m.userData.draw(text); return m;
 }
 
 /* ---------------- entidades elementales (hilos luminosos) ---------------- */
@@ -356,7 +404,7 @@ function savePano(p) { try { const a = loadPanos(); a.push(p); while (a.length >
 class Tejido extends xb.Script {
   init() {
     drawAtlas(); drawTiles();
-    document.fonts?.load?.(`500 48px "Red Hat Mono"`).then(() => { drawAtlas(); drawTiles(); this.hudText = ''; this.titleText = ''; this.setHud(); }).catch(() => {});
+    document.fonts?.load?.(`500 48px "Red Hat Mono"`).then(() => { drawAtlas(); drawTiles(); this.hudText = ''; for (const pl of [this.title, this.low]) if (pl) pl.userData.text = ''; this.setHud(); }).catch(() => {});
     xb.scene.background = new THREE.Color(BG);
     this.rng = mulberry32(20261130);
     this.tmp = new V(); this.tmp2 = new V(); this.q = new THREE.Quaternion(); this.c3 = new THREE.Color();
@@ -365,7 +413,7 @@ class Tejido extends xb.Script {
     this.tu = tangleUniforms();
     if (CONFIG.enredo) this.buildTangle();
     this.rain = buildBinaryRain(this.rng); this.add(this.rain);
-    this.sea = buildSea(this.rng); this.stage.add(this.sea);
+    this.sea = buildLandscape(this.rng); this.stage.add(this.sea);   // paisaje de 0 y 1 (se revela al lanzar)
     this.buildEntities();
     this.orbit = new THREE.Group(); this.add(this.orbit);          // elementos capturados que acompañan
     this.loom = new THREE.Group(); this.loom.visible = false; this.stage.add(this.loom);
@@ -384,6 +432,7 @@ class Tejido extends xb.Script {
   onRito() { // la paleta elegida se aplica a todo lo ya construido
     this.entities?.forEach((e) => e.mat.uniforms.uColor.value.copy(THREAD[e.k]));
     this.rebuildWarpColors?.(); this.hudText = ''; this.setHud();
+    if (this.act === 0) this.showLow(`«${RITO.ofrenda}»`, 7, 2.5);
   }
 
   /* ---------- construcción ---------- */
@@ -405,7 +454,7 @@ class Tejido extends xb.Script {
   }
   buildEntities() {
     this.beacons = []; this.entities = [];
-    const spec = [[40, 1.1], [130, 2.4], [215, 1.2], [300, 2.1]];   // agua, tierra, viento, fuego
+    const spec = [[40, 1.2], [130, 2.3], [215, 1.0], [300, 1.9]];   // agua, tierra, viento, fuego
     this.coreCloud = new GlyphCloud(4, { fogK: 0.02 }); this.far.add(this.coreCloud.obj);
     spec.forEach(([deg, h], k) => {
       const a = D2R(deg), dist = 5.6, pos = new V(-Math.sin(a) * dist, h, -Math.cos(a) * dist);
@@ -413,28 +462,61 @@ class Tejido extends xb.Script {
       const obj = new THREE.LineSegments(entityGeometry(k, mulberry32(77 + k)), mat); obj.frustumCulled = false;
       obj.position.copy(pos); obj.scale.setScalar(1.5); this.far.add(obj);
       const idx = this.coreCloud.push(pos.x, pos.y, pos.z, G.DOT, THREAD[k], 0.0, 1);
-      const e = { k, pos, obj, mat, idx, got: false };
+      const label = makeLabel(`invocar ${ELEMENTOS[k]}`); this.add(label);
+      const e = { k, pos, obj, mat, idx, got: false, label, spin: 0.22 + k * 0.05, hover: 0 };
       this.beacons.push(e); this.entities.push(e);
     });
     this.coreCloud.flush();
+    // un solo hilo sube y baja atravesando cada elemento y los une entre sí
+    this.webN = 4 * 64; const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.webN * 3), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.webN * 3), 3));
+    g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(this.webN).map((_, i) => i / this.webN), 1));
+    this.web = new THREE.Line(g, threadMaterial()); this.web.frustumCulled = false; this.web.visible = false; this.add(this.web);
+    this.web2 = new THREE.Line(g, this.web.material); this.web2.frustumCulled = false; this.web2.position.set(0.012, 0, 0.012); this.web.add(this.web2);
+  }
+  updateWeb(op) {
+    const P = this.web.geometry.attributes.position, C = this.web.geometry.attributes.color, c = this.c3;
+    const pts = this.entities.map((e) => e.obj.getWorldPosition(new V()));
+    let i = 0;
+    for (let k = 0; k < 4; k++) {
+      const a = pts[k], b = pts[(k + 1) % 4], up = k % 2 === 0;           // alterna: baja por uno, sube por el siguiente
+      const yA = up ? a.y + 6 : a.y - 4, yB = up ? b.y + 6 : b.y - 4;
+      for (let j = 0; j < 64; j++, i++) {
+        const t = j / 63; let x, y, z;
+        if (t < .3) { const u = t / .3; x = a.x; z = a.z; y = THREE.MathUtils.lerp(a.y, yA, ease(u)); }            // atraviesa al elemento en vertical
+        else if (t < .7) { const u = (t - .3) / .4; x = THREE.MathUtils.lerp(a.x, b.x, u); z = THREE.MathUtils.lerp(a.z, b.z, u); y = THREE.MathUtils.lerp(yA, yB, u) + (up ? 1 : -1) * Math.sin(u * Math.PI) * 1.2; }
+        else { const u = (t - .7) / .3; x = b.x; z = b.z; y = THREE.MathUtils.lerp(yB, b.y, ease(u)); }
+        P.setXYZ(i, x, y, z); c.copy(THREAD[k]).lerp(THREAD[(k + 1) % 4], t); C.setXYZ(i, c.r, c.g, c.b);
+      }
+    }
+    P.needsUpdate = C.needsUpdate = true; this.web.material.uniforms.uOp.value = op;
   }
   buildLoom() {
     this.warpData = [];
-    const segs = [], cols = [];
+    const segs = [], cols = [], grow = [], NS = 30, dl = 2 * WARP_LAT / NS;
     for (let k = 0; k < COLS; k++) {
       const phi = (k / COLS) * TAU, colored = k % 18 === 0;
-      for (let i = 0; i < 26; i++) {
-        const l0 = D2R(-42 + i * 3.25), l1 = l0 + D2R(3.25);
+      for (let i = 0; i < NS; i++) {
+        const l1 = D2R(WARP_LAT - i * dl), l0 = D2R(WARP_LAT - (i + 1) * dl);
         const p0 = loomPoint(phi, l0, LOOM_R), p1 = loomPoint(phi, l1, LOOM_R);
-        segs.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z); cols.push(0, 0, 0, 0, 0, 0); this.warpData.push(colored ? k / 18 : -1);
+        segs.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z); cols.push(0, 0, 0, 0, 0, 0); grow.push((i + 1) / NS, i / NS); this.warpData.push(colored ? k / 18 : -1);
       }
     }
-    for (const lat of [42, -42]) for (let k = 0; k < 96; k++) {
+    for (const lat of [WARP_LAT, -WARP_LAT]) for (let k = 0; k < 96; k++) {
       const p0 = loomPoint(k / 96 * TAU, D2R(lat), LOOM_R), p1 = loomPoint((k + 1) / 96 * TAU, D2R(lat), LOOM_R);
-      segs.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z); cols.push(0, 0, 0, 0, 0, 0); this.warpData.push(-2);
+      segs.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z); cols.push(0, 0, 0, 0, 0, 0); const gv = lat > 0 ? 0.02 : 1; grow.push(gv, gv); this.warpData.push(-2);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(segs, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    this.warp = new THREE.LineSegments(g, lineMaterial(null, 0.45, 0.03)); this.warp.frustumCulled = false;
+    g.setAttribute('aG', new THREE.Float32BufferAttribute(grow, 1));
+    // la urdimbre aparece creciendo desde arriba, donde se posan los elementos
+    this.warp = new THREE.LineSegments(g, new THREE.ShaderMaterial({
+      uniforms: { uFade: shared.uFade, uBg: shared.uBg, uOp: { value: 0.45 }, uGrow: { value: 0 } }, transparent: true, depthWrite: false, vertexColors: true,
+      vertexShader: `attribute float aG; varying vec3 vC; varying float vF; varying float vG;
+        void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mv; vC=color; vG=aG; float d=-mv.z*.03; vF=1.-exp(-d*d); }`,
+      fragmentShader: `uniform vec3 uBg; uniform float uFade, uOp, uGrow; varying vec3 vC; varying float vF; varying float vG;
+        void main(){ if(vG>uGrow) discard; float tip=smoothstep(uGrow-.06,uGrow,vG); gl_FragColor=vec4(mix(vC,uBg,vF)+tip*.6,uOp*uFade*(1.+tip)); }`,
+    })); this.warp.frustumCulled = false;
     this.loom.add(this.warp); this.rebuildWarpColors();
     // trama: celdas de las 3 pasadas (ocultas hasta tejerse)
     this.weft = new GlyphCloud(NROWS * SUB * COLS + 8, { fogK: 0.02 });
@@ -480,10 +562,15 @@ class Tejido extends xb.Script {
     this.hud = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.293), new THREE.MeshBasicMaterial({ map: this.hudTex, transparent: true, depthTest: false }));
     this.hud.renderOrder = 10; this.add(this.hud); this.hudText = ''; this.hudYaw = 0;
     // texto de introducción de cada acto (aparece pequeño y se desvanece)
-    this.titleC = document.createElement('canvas'); this.titleC.width = 1400; this.titleC.height = 140;
-    this.titleTex = new THREE.CanvasTexture(this.titleC); this.titleTex.colorSpace = THREE.SRGBColorSpace;
-    this.title = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.16), new THREE.MeshBasicMaterial({ map: this.titleTex, transparent: true, depthTest: false, opacity: 0 }));
-    this.title.renderOrder = 11; this.add(this.title); this.titleText = ''; this.titleT = -1;
+    const textPlane = (w) => {
+      const c = document.createElement('canvas'); c.width = 1400; c.height = 140;
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 }));
+      m.renderOrder = 11; m.userData = { c, tex, t: -1, text: '' }; this.add(m); return m;
+    };
+    this.title = textPlane(1.6);      // textos de cada acto, a la altura de la vista
+    this.low = textPlane(1.3);        // ofrenda y código: ligeramente por debajo de la vista
+    this.sigil = new GlyphCloud(1, { fogK: 0 }); this.sigil.push(0, 0, 0, SLOT0, LANA, 0, 0); this.add(this.sigil.obj);
     this.veil = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), new THREE.MeshBasicMaterial({ color: BG, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false }));
     this.veil.renderOrder = 9; this.add(this.veil);
   }
@@ -497,11 +584,15 @@ class Tejido extends xb.Script {
     this.cursor = new GlyphCloud(1, { fogK: 0 }); this.add(this.cursor.obj);
     this.cursor.push(0, 1.5, -2, gi('_'), LANA, 0.22, 1); this.cursor.flush();
   }
-  showTitle(text, dur = 6) { this.titleT = 0; this.titleDur = dur; if (text !== this.titleText) { this.titleText = text; this.drawTitle(); } }
-  drawTitle() {
-    const c = this.titleC.getContext('2d'); c.clearRect(0, 0, 1400, 140);
-    c.fillStyle = '#ececec'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `italic 300 34px ${FONT}`;
-    c.fillText(this.titleText, 700, 70); this.titleTex.needsUpdate = true;
+  showTitle(text, dur = 6, delay = 0) { this.showText(this.title, text, dur, delay, `italic 300 34px ${FONT}`, '#ececec'); }
+  showLow(text, dur = 6, delay = 0) { this.showText(this.low, text, dur, delay, `300 30px ${FONT}`, '#cfcfcf'); }
+  showText(pl, text, dur, delay, font, color) {
+    const U = pl.userData; U.t = 0; U.dur = dur; U.delay = delay;
+    if (text !== U.text) {
+      U.text = text; const c = U.c.getContext('2d'); c.clearRect(0, 0, 1400, 140);
+      c.fillStyle = color; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = font;
+      const t = text.length > 70 ? text.slice(0, 69) + '…' : text; c.fillText(t, 700, 70); U.tex.needsUpdate = true;
+    }
   }
 
   /* ---------- utilidades de pose ---------- */
@@ -523,21 +614,23 @@ class Tejido extends xb.Script {
     c.getWorldPosition(this.tmp); c.getWorldQuaternion(this.q);
     const dir = new V(0, 0, -1).applyQuaternion(this.q);
     let best = null, bestA = D2R(14);
-    for (const b of this.beacons) if (!b.got) { const w = this.far.localToWorld(b.pos.clone()); const a = dir.angleTo(w.sub(this.tmp)); if (a < bestA) { bestA = a; best = b; } }
+    for (const b of this.beacons) if (!b.got) { const w = b.obj.getWorldPosition(new V()); const a = dir.angleTo(w.sub(this.tmp)); if (a < bestA) { bestA = a; best = b; } }
     return best;
   }
-
   /* ---------- entrada ---------- */
   onSelectStart(event) {
     const c = event.source?.controller; if (!c) return;
-    if (this.act === 1 && this.actT > 4) {
-      const best = this.aimedEntity(c);
-      if (best) { this.pull = { b: best, c, start: this.far.worldToLocal(this.head(new V())) }; return; }
-    }
+    if (this.act === 1 && this.actT > 4) { const best = this.aimedEntity(c); if (best) { this.selectEntity(best); return; } }
     if (this.act === 0 || (this.act === 2 && this.phase === 'trazar')) this.beginStroke(c);
     if (this.act === 3 && this.phase === 'listo') this.beginGrab(c);
     if (this.act === 4) this.restart();
   }
+  selectEntity(e) {   // se detiene y viaja suavemente a su lugar en el telar
+    e.got = true; e.spin = 0;
+    e.travel = { from: e.obj.position.clone(), fromS: e.obj.scale.x, fromR: e.obj.rotation.clone(), t: 0, to: this.elemTarget(e.k) };
+    sonar('elemento_capturado');
+  }
+  elemTarget(k) { return this.loomCenter.clone().add(loomPoint(k * TAU / 4, ELEM_LAT, LOOM_R)); }
   onSelectEnd(event) {
     if (this.pull && (!event.source || event.source.controller === this.pull.c)) this.pull = null;
     if (this.strokeOn && (!event.source || event.source.controller === this.strokeOn.c)) this.endStroke();
@@ -567,26 +660,25 @@ class Tejido extends xb.Script {
     const raw = S.pts3.map((p) => [p.dot(S.right), p.dot(S.up)]);
     let len = 0; for (let i = 1; i < raw.length; i++) len += Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
     if (len < 0.08) return;
+    this.strokeCenter = S.pts3.reduce((a, p) => a.add(p), new V()).divideScalar(S.pts3.length);
     const tr = translateStroke(raw);
     if (this.act === 0) { this.firstSign = tr; this.goAct(1); return; }
     if (this.act === 2) this.startPasada(tr);
   }
-
   /* ---------- actos ---------- */
   goAct(n) {
     this.act = n; this.actT = 0;
     if (n === 1) {
+      this.loomCenter = this.stage.worldToLocal(this.head(new V()));   // aquí se tejerá
       this.far.visible = true; this.cursor.obj.visible = false; sonar('fondo_invocacion', true);
       this.showTitle('Invoca los elementos del firmamento de la web que te acompañan en este rito.', 4.5);
     }
     if (n === 2) {
-      const h = this.head(new V());
-      this.loomCenter = this.stage.worldToLocal(h.clone());
-      this.loom.position.set(this.loomCenter.x, this.loomCenter.y, this.loomCenter.z);
-      if (!this.khipu) this.buildKhipu();   // se construye aquí para usar la paleta elegida
+      this.loom.position.copy(this.loomCenter);
+      if (!this.khipu) this.buildKhipu();
       this.khipu.position.set(this.loomCenter.x, 0, this.loomCenter.z);
-      this.loom.visible = true; this.khipu.visible = true; this.weftAlpha = 0;
-      this.tu.uCenter.value.copy(h);
+      this.loom.visible = true; this.khipu.visible = true; this.weftAlpha = 0; this.warp.material.uniforms.uGrow.value = 0;
+      for (const e of this.entities) this.loom.attach(e.obj);   // los elementos coronan su hilo en el telar
       this.row = 0; this.phase = 'trazar'; this.lastActivity = this.t;
       sonar('fondo_telar', true);
       this.showTitle('Teje símbolos que acompañen el entretejido del reencantamiento de Internet.', 5);
@@ -595,7 +687,6 @@ class Tejido extends xb.Script {
       this.phase = 'listo'; this.weft.siz[this.shuttleIdx] = 0; this.weft.dirty = true;
       savePano({ t: Date.now(), rows: this.rows.map((r) => ({ seed: r.seed, rule: r.rule })), colores: RITO.colores });
     }
-    if (n === 4) { /* fundido */ }
     this.setHud();
   }
   restart() { try { location.reload(); } catch (e) { /* nada */ } }
@@ -604,18 +695,20 @@ class Tejido extends xb.Script {
     const slot = SLOT0 + (this.row % NSLOTS); drawStrokeGlyph(slot, tr.pts);
     const rows = automaton(tr.seed, tr.rule, SUB);
     this.rows.push({ seed: tr.seed, rule: tr.rule, slot, rows, corners: tr.corners, code: tr.codes.join(''), placed: new Array(COLS).fill(null), order: 0 });
-    this.phase = 'girar'; this.swept = 0; this.lastYaw = this.relYaw(); this.startYaw = this.lastYaw; this.lastActivity = this.t;
+    // etapas: 1 el signo se condensa · 2 viaja a su hilera · 3 aparece su código · 4 se teje
+    this.phase = 'consagrar'; this.consT = 0; this.codeShown = false;
+    const c = this.strokeCenter || this.head(new V()).add(new V(0, 0, -1));
+    this.sigilFrom = c.clone(); this.sigilSlot = slot;
     this.setHud();
   }
-  // la mano da forma al tejido: altura → ascenso/descenso, alcance → curvatura, giro de muñeca → torsión
-  readHand(dt, h) {
+  readHand(dt, h) {   // la mano da forma al tejido sin que las hileras se crucen
     const c = this.weaveHand || xb.input?.controllers?.[0]; if (!c) return;
     const p = c.getWorldPosition(new V()), q = c.getWorldQuaternion(new THREE.Quaternion());
     const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-    const dy = clamp(p.y - (h.y - 0.3), -0.65, 0.65) * 0.55;
-    const reach = clamp(Math.hypot(p.x - h.x, p.z - h.z), 0.1, 0.8), rf = 0.8 + reach * 0.45;
-    const tw = clamp(e.z, -1.3, 1.3);
-    const k = Math.min(1, dt * 6);
+    const dy = clamp(p.y - (h.y - 0.3), -0.65, 0.65) * 0.22;
+    const reach = clamp(Math.hypot(p.x - h.x, p.z - h.z), 0.1, 0.8), rf = 0.85 + reach * 0.35;
+    const tw = clamp(e.z, -1.2, 1.2);
+    const k = Math.min(1, dt * 5);
     this.hand.dy += (dy - this.hand.dy) * k; this.hand.rf += (rf - this.hand.rf) * k; this.hand.tw += (tw - this.hand.tw) * k;
   }
   placeColumn(r, k) {
@@ -648,7 +741,7 @@ class Tejido extends xb.Script {
   /* ---------- agarre y lanzamiento ---------- */
   beginGrab(c) {
     this.grab = { c, hist: [], t0: this.t, startScale: this.loom.scale.x };
-    this.phase = 'agarrado'; sonar('agarre'); this.setHud();
+    this.khipu.visible = false; this.phase = 'agarrado'; sonar('agarre'); this.setHud();
   }
   updateGrab(dt) {
     const G_ = this.grab, c = G_.c;
@@ -662,46 +755,49 @@ class Tejido extends xb.Script {
     this.loom.quaternion.slerp(sq, Math.min(1, dt * 8));
     this.loom.scale.setScalar(THREE.MathUtils.lerp(G_.startScale, 0.1, k));
   }
-  launch() {
+  launch() {   // el telar sube y luego cae desde lo alto sobre el paisaje binario
     const G_ = this.grab; this.grab = null; if (!G_) return;
-    const h = G_.hist; let vel = new V();
-    if (h.length > 2) vel = h[h.length - 1].p.clone().sub(h[0].p).divideScalar(Math.max(1e-3, h[h.length - 1].t - h[0].t));
+    const hs = G_.hist; let vel = new V();
+    if (hs.length > 2) vel = hs[hs.length - 1].p.clone().sub(hs[0].p).divideScalar(Math.max(1e-3, hs[hs.length - 1].t - hs[0].t));
     const cq = G_.c.getWorldQuaternion(new THREE.Quaternion()), fwd = new V(0, 0, -1).applyQuaternion(cq);
-    if (vel.length() < 1.2) vel = fwd.clone().multiplyScalar(4).add(new V(0, 2.2, 0));   // un lanzamiento suave también vale
-    else vel.multiplyScalar(2.6);
-    const horiz = new V(vel.x, 0, vel.z); if (horiz.length() < 4.5) { horiz.setLength(4.5); vel.x = horiz.x; vel.z = horiz.z; }
-    this.flight = { vel, pos: this.loom.getWorldPosition(new V()), t: 0 };
-    this.seaY = Math.min(0, this.head(new V()).y - 1.6) - 0.5;
-    this.sea.position.set(0, this.stage.worldToLocal(new V(0, this.seaY, 0)).y, 0);
+    const dirH = (vel.length() > 1 ? vel.clone() : fwd.clone()).setY(0); if (dirH.lengthSq() < 1e-4) dirH.set(0, 0, -1); dirH.normalize();
+    const h = this.head(new V());
+    const base = this.stage.worldToLocal(new V(h.x, Math.min(0, h.y - 1.6) - 1.3, h.z));
+    this.sea.position.copy(base);                                    // el paisaje se centra bajo quien mira
+    const dist = 13, cx = dirH.x * dist, cz = dirH.z * dist;
+    const contactL = new V(base.x + cx, base.y + terrainH(cx, cz) + 0.25, base.z + cz);
+    const contactW = this.stage.localToWorld(contactL.clone());
+    this.flight = { from: this.loom.getWorldPosition(new V()), top: h.clone().addScaledVector(dirH, 4).add(new V(0, 8, 0)), to: contactW, contactL, t: 0 };
     this.sea.visible = true; this.phase = 'vuelo'; sonar('lanzamiento'); sonar('fondo_mar', true); this.setHud();
   }
   updateFlight(dt) {
-    const F = this.flight; F.t += dt;
-    F.vel.y -= 3.0 * dt; F.pos.addScaledVector(F.vel, dt);
-    this.loom.position.copy(this.stage.worldToLocal(F.pos.clone()));
-    this.loom.scale.setScalar(THREE.MathUtils.lerp(0.1, 0.5, Math.min(1, F.t / 2)));
-    if ((F.pos.y <= this.seaY + 0.35 && F.vel.y < 0) || F.t > 6) this.land();
+    const F = this.flight; F.t += dt; let p, s;
+    if (F.t < 1.8) { const u = ease(F.t / 1.8); p = F.from.clone().lerp(F.top, u); p.y += Math.sin(u * Math.PI) * 0.6; s = THREE.MathUtils.lerp(0.1, 0.35, u); }
+    else { const u = Math.min(1, (F.t - 1.8) / 2.2), e = u * u; p = F.top.clone().lerp(F.to, e); s = THREE.MathUtils.lerp(0.35, 0.8, u); }
+    this.loom.position.copy(this.stage.worldToLocal(p)); this.loom.scale.setScalar(s);
+    if (F.t >= 4) this.land();
   }
-  land() {
-    this.flight = null; this.phase = 'reposo'; this.landT = this.t;
+  land() {   // contacto: el telar se expande por el territorio
+    const F = this.flight; this.flight = null; this.phase = 'reposo'; this.landT = this.t;
     this.landQ = this.loom.quaternion.clone(); this.landS = this.loom.scale.clone();
-    const wp = this.loom.getWorldPosition(new V()); wp.y = this.seaY + 0.3; this.loom.position.copy(this.stage.worldToLocal(wp));
-    this.landPos = this.loom.position.clone();
+    this.loom.position.copy(F.contactL); this.landPos = F.contactL.clone();
+    this.sea.material.uniforms.uContact.value.copy(F.to);
     this.buildCurrents(); this.buildPrevious(); sonar('aterrizaje'); this.setHud();
+    this.showLow(`«${RITO.ofrenda}» viaja por la red`, 7, 3);
   }
-  buildCurrents() {   // el telar como agente: sus hilos se vuelven corrientes de bits que recorren el mar
-    const n = 40, per = 70, bits = toBits(RITO.ofrenda || ' '), rng = mulberry32(9);
-    this.currents = new GlyphCloud(n * per, { fogK: 0.025 }); this.stage.add(this.currents.obj);
+  buildCurrents() {   // los hilos del telar recorren el relieve: suben laderas, cruzan valles
+    const n = 46, per = 90, bits = toBits(RITO.ofrenda || ' '), rng = mulberry32(9), base = this.sea.position;
+    this.currents = new GlyphCloud(n * per, { fogK: 0.02 }); this.stage.add(this.currents.obj);
     const c0 = this.landPos; this.currentData = []; this.userXZ = this.stage.worldToLocal(this.head(new V()));
     let bi = 0;
     for (let s = 0; s < n; s++) {
-      let a = s / n * TAU + rng() * .3, x = c0.x + Math.cos(a) * 4.6, z = c0.z + Math.sin(a) * 4.6;
+      let a = s / n * TAU + rng() * .3, x = c0.x + Math.cos(a) * 2, z = c0.z + Math.sin(a) * 2;
       const col = threadColor(s / n * 4 + rng(), new THREE.Color());
       for (let j = 0; j < per; j++) {
-        a += .25 * Math.sin(j * .12 + s) + (rng() - .5) * .15;
-        x += Math.cos(a) * .5; z += Math.sin(a) * .5;
-        const y = this.sea.position.y + 0.32;
-        if (Math.hypot(x - this.userXZ.x, z - this.userXZ.z) < 3.5) continue;   // no pasan bajo los pies
+        a += .3 * Math.sin(j * .11 + s * 1.7) + (rng() - .5) * .22;
+        x += Math.cos(a) * .55; z += Math.sin(a) * .55;
+        if (Math.hypot(x - this.userXZ.x, z - this.userXZ.z) < 3.5) continue;
+        const y = base.y + terrainH(x - base.x, z - base.z) + 0.32;
         const i = this.currents.push(x, y, z, bits[bi++ % bits.length] === '1' ? G1 : G0, col, 0, 1);
         this.currents.flw[i] = j / per + s * .17 + .001;
         this.currentData.push(Math.hypot(x - c0.x, z - c0.z));
@@ -710,46 +806,38 @@ class Tejido extends xb.Script {
     this.currents.flush();
   }
   buildPrevious() {
-    const prev = loadPanos().slice(0, -1).slice(-4);
-    this.prev = new GlyphCloud(prev.length * 96 + 1, { fogK: 0.02 }); this.stage.add(this.prev.obj);
+    const prev = loadPanos().slice(0, -1).slice(-4), base = this.sea.position;
+    this.prev = new GlyphCloud(prev.length * 96 + 1, { fogK: 0.015 }); this.stage.add(this.prev.obj);
     prev.forEach((p, i) => {
-      const a = (i / Math.max(1, prev.length)) * TAU + 0.8, cx = this.landPos.x + Math.cos(a) * 24, cz = this.landPos.z + Math.sin(a) * 22;
+      const a = (i / Math.max(1, prev.length)) * TAU + 0.8, cx = this.landPos.x + Math.cos(a) * 26, cz = this.landPos.z + Math.sin(a) * 26;
       const cols = (p.colores || COLORES_DEF).map((h) => new THREE.Color(h));
-      for (let j = 0; j < 96; j++) { const t = j / 96 * TAU, rr = 2.4 + .3 * Math.sin(j); this.prev.push(cx + Math.cos(t) * rr, this.sea.position.y + 0.3, cz + Math.sin(t) * rr, TILE0 + (j % NTILES), cols[j % 4], 0.3, 0.8); }
+      for (let j = 0; j < 96; j++) { const t = j / 96 * TAU, rr = 2.6 + .3 * Math.sin(j), x = cx + Math.cos(t) * rr, z = cz + Math.sin(t) * rr;
+        this.prev.push(x, base.y + terrainH(x - base.x, z - base.z) + 0.35, z, TILE0 + (j % NTILES), cols[j % 4], 0.32, 0.85); }
     });
     this.prev.flush(); this.prevCount = prev.length;
   }
-
   /* ---------- HUD ---------- */
-  setHud() {
+  setHud() {   // textos breves: aparecen bajo la vista y se desvanecen
     const lines = [];
-    const st = 'el reencantamiento · simulación y especulación';
-    const of = RITO.ofrenda.length > 46 ? RITO.ofrenda.slice(0, 45) + '…' : RITO.ofrenda;
-    if (this.act === 0) lines.push('El reencantamiento', `tu ofrenda: «${of}»`, 'traza un signo en el aire para comenzar', st);
-    if (this.act === 1) lines.push('I · Invocación', this.actT < 4 ? '' : `apunta a un elemento y mantén el gatillo · ${this.recovered}/4`, 'gira: hay elementos atrás, arriba y abajo', st);
+    if (this.act === 0) lines.push('El reencantamiento', 'traza un signo en el aire para comenzar');
     if (this.act === 2) {
-      const R = this.rows[this.row];
-      lines.push(`II · El telar   línea ${Math.min(this.row + 1, NROWS)}/${NROWS}`,
-        this.phase === 'trazar' ? 'traza un signo: será la regla de la línea' : `gira una vuelta completa · ${Math.round(Math.abs(this.swept) / TAU * 360)}°/360°`,
-        R && this.phase === 'girar' ? 'sube, baja, acerca o gira la mano: el tejido la sigue' : 'sentado: joystick gira de a 30°', st);
+      if (this.phase === 'trazar') lines.push(`El telar · hilera ${Math.min(this.row + 1, NROWS)} de ${NROWS}`, 'traza un signo: será la regla de la hilera');
+      if (this.phase === 'girar') lines.push(`El telar · hilera ${this.row + 1} de ${NROWS}`, 'gira una vuelta completa; tu mano guía el tejido');
     }
     if (this.act === 3) {
-      if (this.phase === 'listo') lines.push('III · El lanzamiento', 'agarra el telar con el gatillo', 'levántalo, oriéntalo y suéltalo para lanzarlo', st);
-      else if (this.phase === 'agarrado') lines.push('III · El lanzamiento', 'suelta el gatillo para lanzarlo', 'el gesto de la mano le da dirección y fuerza', st);
-      else if (this.phase === 'vuelo') lines.push('III · El lanzamiento', '', '', st);
-      else lines.push('III · El mar', 'tu telar reposa en un mar de 0 y 1', `sus hilos viajan por la red · telares anteriores: ${this.prevCount || 0}`, st);
+      if (this.phase === 'listo') lines.push('El lanzamiento', 'agarra el telar con el gatillo, oriéntalo y suéltalo');
+      if (this.phase === 'agarrado') lines.push('El lanzamiento', 'suelta el gatillo para lanzarlo');
     }
-    if (this.act === 4) lines.push('_', 'tu huella queda en el cosmos de Internet', 'gatillo: volver a empezar', st);
+    if (this.act === 4) lines.push('Tu huella queda en el cosmos de Internet', 'gatillo: volver a empezar');
     const txt = lines.join('\n'); if (txt === this.hudText) return; this.hudText = txt;
+    if (!lines.length) { this.hudAge = 99; return; }
     const c = this.hudC.getContext('2d'); c.clearRect(0, 0, 1024, 300);
-    c.fillStyle = 'rgba(5,5,5,0.74)'; c.fillRect(0, 0, 1024, 300);
-    c.fillStyle = '#f0f0f0'; c.font = `500 42px ${FONT}`; c.fillText(lines[0], 28, 62);
-    c.font = `400 28px ${FONT}`; c.fillStyle = '#ffffff'; c.fillText(lines[1] || '', 28, 122);
-    c.fillStyle = '#bdbdbd'; c.fillText(lines[2] || '', 28, 170);
-    c.font = `300 19px ${FONT}`; c.fillStyle = '#8a8a8a'; c.fillText(lines[3] || '', 28, 268);
-    this.hudTex.needsUpdate = true;
+    c.fillStyle = 'rgba(5,5,5,0.62)'; c.beginPath(); c.roundRect(0, 60, 1024, 170, 40); c.fill();
+    c.textAlign = 'center';
+    c.fillStyle = '#f0f0f0'; c.font = `400 38px ${FONT}`; c.fillText(lines[0], 512, 128);
+    c.font = `300 28px ${FONT}`; c.fillStyle = '#c4c4c4'; c.fillText(lines[1] || '', 512, 182);
+    this.hudTex.needsUpdate = true; this.hudAge = 0;
   }
-
   /* ---------- bucle ---------- */
   update() {
     const dt = Math.min(0.05, xb.getDeltaTime ? xb.getDeltaTime() : 1 / 72); this.t += dt; this.actT += dt;
@@ -759,8 +847,11 @@ class Tejido extends xb.Script {
     const h = this.head(new V());
     this.sampleStroke();
     this.snapFromSticks();
-    this.rain.material.uniforms.uOp.value = Math.min(0.85, this.t / 3);
+    this.rain.material.uniforms.uOp.value = Math.min(0.7, this.t / 4);
 
+    const pres = !!xb.core?.renderer?.xr?.isPresenting;
+    if (pres && !this.wasPresenting && this.act === 0) { this.hudText = ''; this.setHud(); this.showLow(`«${RITO.ofrenda}»`, 7, 2.5); }
+    this.wasPresenting = pres;
     if (this.act === 0) {
       const yaw = this.headYaw(); this.cursor.set(0, h.x - Math.sin(yaw) * 2, h.y, h.z - Math.cos(yaw) * 2, gi('_'), LANA, (Math.floor(this.t * 2) % 2) ? 0.22 : 0, 1); this.cursor.flush();
     }
@@ -776,11 +867,16 @@ class Tejido extends xb.Script {
     for (const c of [this.coreCloud, this.weft, this.ring, this.edge, this.currents]) c?.flush();
   }
   updateTitle(dt, h) {
-    if (this.titleT < 0) return;
-    this.titleT += dt; const T = this.titleT, D = this.titleDur;
-    this.title.material.opacity = T < .8 ? T / .8 : T > D - 1.2 ? Math.max(0, (D - T) / 1.2) : 1;
-    const yaw = this.hudYaw; this.title.position.set(h.x - Math.sin(yaw) * 2.2, h.y + 0.28, h.z - Math.cos(yaw) * 2.2); this.title.lookAt(h);
-    if (T > D) { this.titleT = -1; this.title.material.opacity = 0; }
+    this.hudAge = (this.hudAge ?? 99) + dt; const A = this.hudAge;
+    const op = A < .7 ? A / .7 : A < 5.5 ? 1 : Math.max(0, 1 - (A - 5.5) / 1.6);
+    this.hud.material.opacity = op * 0.95; this.hud.visible = op > 0.01;
+    for (const [pl, y, d] of [[this.title, 0.28, 2.2], [this.low, -0.36, 2.0]]) {
+      const T = pl.userData.t; if (T === undefined || T < 0) continue;
+      const nt = pl.userData.t = T + dt, D = pl.userData.dur, del = pl.userData.delay || 0, u = nt - del;
+      pl.material.opacity = u < 0 ? 0 : u < 1 ? u : u > D - 1.4 ? Math.max(0, (D - u) / 1.4) : 1;
+      const yaw = this.hudYaw; pl.position.set(h.x - Math.sin(yaw) * d, h.y + y, h.z - Math.cos(yaw) * d); pl.lookAt(h);
+      if (u > D) { pl.userData.t = -1; pl.material.opacity = 0; }
+    }
   }
   snapFromSticks() {
     for (const c of xb.input?.controllers || []) {
@@ -792,23 +888,28 @@ class Tejido extends xb.Script {
     }
   }
   updateInvocacion(dt, h) {
-    const vis = clamp((this.actT - 4) / 2.5, 0, 1);       // el texto se va antes de que aparezcan las entidades
-    this.far.rotation.y += dt * 0.006;
+    const vis = clamp((this.actT - 4) / 2.5, 0, 1);       // el texto se va antes de que aparezcan los elementos
     let aimed = null;
     for (const c of xb.input?.controllers || []) { const a = c && this.aimedEntity(c); if (a) aimed = a; }
-    for (const e of this.entities) if (!e.got) {
-      e.mat.uniforms.uOp.value = vis; e.mat.uniforms.uHover.value += ((e === aimed ? 1 : 0) - e.mat.uniforms.uHover.value) * Math.min(1, dt * 6);
-      this.coreCloud.set(e.idx, e.pos.x, e.pos.y, e.pos.z, G.DOT, THREAD[e.k], 0.12 * vis, 0.9);
+    for (const e of this.entities) {
+      const u = e.mat.uniforms;
+      if (!e.got) {      // los que esperan siguen girando
+        e.obj.rotation.y += dt * e.spin; e.obj.rotation.x = 0.15 * Math.sin(this.t * 0.4 + e.k);
+        u.uOp.value = vis; u.uHover.value += ((e === aimed ? 1 : 0) - u.uHover.value) * Math.min(1, dt * 6);
+      } else if (e.travel) {
+        const T = e.travel; T.t += dt / 3.2; const k = ease(Math.min(1, T.t));
+        e.obj.position.copy(T.from).lerp(T.to, k); e.obj.position.y += Math.sin(k * Math.PI) * 1.0;
+        e.obj.scale.setScalar(THREE.MathUtils.lerp(T.fromS, 0.6, k)); u.uOp.value = 1; u.uHover.value *= 0.95;
+        if (T.t >= 1) { e.travel = null; e.placed = true; this.recovered++; }
+      } else u.uOp.value = 0.85 + 0.15 * Math.sin(this.t * 2 + e.k);
+      // indicación contextual sobre el objeto apuntado
+      const show = !e.got && e === aimed && vis > 0.5 ? 1 : 0, L = e.label;
+      L.material.opacity += (show - L.material.opacity) * Math.min(1, dt * 8); L.visible = L.material.opacity > 0.01;
+      if (L.visible) { const w = e.obj.getWorldPosition(new V()); L.position.set(w.x, w.y + 1.25, w.z); L.lookAt(h.x, w.y + 1.25, h.z); }
+      this.coreCloud.set(e.idx, 0, 0, 0, G.DOT, THREAD[e.k], 0, 0);
     }
-    if (this.actT > 4 && this.actT - dt <= 4) this.setHud();
-    if (this.pull) {
-      const b = this.pull.b, w = this.far.localToWorld(b.pos.clone()), d = w.clone().sub(h), dist = d.length();
-      this.pull.speed = Math.min(1.5, (this.pull.speed || 0) + dt * 1.2);
-      if (dist > 0.8) this.far.position.addScaledVector(this.far.parent.worldToLocal(h.clone().add(d.normalize())).sub(this.far.parent.worldToLocal(h.clone())), -this.pull.speed * dt);
-      if (dist <= 0.85) this.recover(b);
-      this.lastActivity = this.t;
-    }
-    if (this.recovered >= 4 && !this.toLoomAt) this.toLoomAt = this.t + 2;
+    this.web.visible = vis > 0; this.updateWeb(vis * 0.9);
+    if (this.recovered >= 4 && !this.toLoomAt) this.toLoomAt = this.t + 1.5;
     if (this.toLoomAt && this.t > this.toLoomAt) { this.toLoomAt = 0; this.goAct(2); }
   }
   recover(b) {
@@ -829,8 +930,12 @@ class Tejido extends xb.Script {
     });
   }
   updateTelar(dt, h) {
+    const g = this.warp.material.uniforms.uGrow; g.value = Math.min(1.02, g.value + dt / 4);   // la urdimbre crece desde los elementos
     this.weftAlpha = Math.min(1, this.weftAlpha + dt / 3); this.weft.mat.uniforms.uLocalFade.value = this.weftAlpha;
+    for (const e of this.entities) e.mat.uniforms.uOp.value = 0.8 + 0.2 * Math.sin(this.t * 2 + e.k);
+    if (this.web.visible) { const o = Math.max(0, this.web.material.uniforms.uOp.value - dt / 3); this.updateWeb(o); this.web.visible = o > 0; }
     this.readHand(dt, h);
+    if (this.phase === 'consagrar') this.updateConsagrar(dt, h);
     if (this.phase === 'girar') {
       const y = this.relYaw(), d = wrapPI(y - this.lastYaw); this.lastYaw = y;
       if (Math.abs(d) > 0.002) { this.swept += d; this.lastActivity = this.t; }
@@ -842,37 +947,48 @@ class Tejido extends xb.Script {
       }
       const sp = loomPoint(y, ROW_LAT[this.row] + this.hand.dy, LOOM_R * this.hand.rf * 0.97);
       this.weft.set(this.shuttleIdx, sp.x, sp.y, sp.z, G.DIAM, LANA, 0.4, 1);
-      if (Math.floor(prog * 36) !== this.lastHudStep) { this.lastHudStep = Math.floor(prog * 36); this.setHud(); }
       if (prog >= 1) { for (let k = 0; k < COLS; k++) if (!R.placed[k]) this.placeColumn(this.row, k); this.completePasada(); }
+    }
+  }
+  updateConsagrar(dt, h) {   // el signo se condensa, viaja a su hilera y deja ver su código, en momentos distintos
+    this.consT += dt; const T = this.consT, R = this.rows[this.row];
+    const y = this.relYaw(), target = this.loom.localToWorld(loomPoint(y, ROW_LAT[this.row], LOOM_R * 0.96));
+    let p, size;
+    if (T < 1.1) { p = this.sigilFrom.clone(); size = THREE.MathUtils.lerp(0.12, 0.42, ease(T / 1.1)); }
+    else { const u = ease(Math.min(1, (T - 1.1) / 1.5)); p = this.sigilFrom.clone().lerp(target, u); p.y += Math.sin(u * Math.PI) * 0.4; size = THREE.MathUtils.lerp(0.42, 0.3, u); }
+    this.sigil.set(0, p.x, p.y, p.z, this.sigilSlot, LANA, size, 1); this.sigil.flush();
+    if (T > 2.7 && !this.codeShown) { this.codeShown = true; this.showLow(`regla ${R.rule} · ${R.code.slice(0, 16)}`, 3.4); }
+    if (T > 3.3) {
+      this.sigil.set(0, 0, 0, 0, this.sigilSlot, LANA, 0, 0); this.sigil.flush();
+      this.phase = 'girar'; this.swept = 0; this.lastYaw = this.relYaw(); this.startYaw = this.lastYaw; this.lastActivity = this.t; this.setHud();
     }
   }
   updateLanzamiento(dt, h) {
     if (this.grab) this.updateGrab(dt);
     if (this.flight) this.updateFlight(dt);
     this.weft.mat.uniforms.uScale.value = Math.max(0.1, this.loom.scale.x);
-    if (this.sea.visible) this.sea.material.uniforms.uOp.value = Math.min(1, this.sea.material.uniforms.uOp.value + dt / 2.5);
+    const su = this.sea.material.uniforms;
+    if (this.sea.visible) su.uOp.value = Math.min(1, su.uOp.value + dt / 3);
     if (this.phase === 'reposo') {
-      const T = this.t - this.landT, e = ease(Math.min(1, T / 5));
-      // el telar se posa, se aplana y se expande sobre el mar
-      this.loom.quaternion.copy(this.landQ).slerp(new THREE.Quaternion(), e);
-      this.loom.scale.set(THREE.MathUtils.lerp(this.landS.x, 1.3, e), THREE.MathUtils.lerp(this.landS.y, 0.16, e), THREE.MathUtils.lerp(this.landS.z, 1.3, e));
-      this.loom.position.y = this.landPos.y + 0.05 * Math.sin(this.t * .8);
-      this.khipu.visible = T < 1;
-      if (this.currents) {   // las corrientes avanzan desde el telar hacia el horizonte
-        const reach = 4.6 + T * 4.5;
-        for (let i = 0; i < this.currents.n; i++) { const vis = this.currentData[i] < reach; this.currents.siz[i] = vis ? 0.34 : 0; }
+      const T = this.t - this.landT, e = ease(Math.min(1, T / 8));
+      this.loom.quaternion.copy(this.landQ).slerp(new THREE.Quaternion(), ease(Math.min(1, T / 2.5)));
+      this.loom.scale.set(THREE.MathUtils.lerp(this.landS.x, 2.6, e), THREE.MathUtils.lerp(this.landS.y, 0.12, e), THREE.MathUtils.lerp(this.landS.z, 2.6, e));
+      su.uSpread.value = 75 * ease(Math.min(1, T / 26));                // la red se propaga por el territorio
+      if (this.currents) {
+        const reach = su.uSpread.value * 0.92 + 2;
+        for (let i = 0; i < this.currents.n; i++) this.currents.siz[i] = this.currentData[i] < reach ? 0.36 : 0;
         this.currents.dirty = true;
       }
-      if (this.act === 3 && T > 24) this.goAct(4);
+      if (this.act === 3 && T > 30) this.goAct(4);
     }
-    if (this.act === 4) this.veil.material.opacity = Math.min(0.92, this.actT / 4);
+    if (this.act === 4) this.veil.material.opacity = Math.min(0.9, this.actT / 5);
   }
   updateRing(h) {
     const y0 = h.y - 0.45, R = 0.62, yaw = this.headYaw();   // brújula elevada
     for (let k = 0; k < 72; k++) { const a = k / 72 * TAU; this.ring.set(k, h.x - Math.sin(a) * R, y0, h.z - Math.cos(a) * R, G.DOT, LANA, 0.026, 0.5); }
     let m = this.ringMarks; const marks = []; let edgeTarget = null;
     if (this.act === 1 && this.actT > 4) for (const b of this.beacons) if (!b.got) {
-      const w = this.far.localToWorld(b.pos.clone()); const a = Math.atan2(-(w.x - h.x), -(w.z - h.z));
+      const w = b.obj.getWorldPosition(new V()); const a = Math.atan2(-(w.x - h.x), -(w.z - h.z));
       marks.push([a, G.DOT, THREAD[b.k], 0.08]);
       if (edgeTarget === null || Math.abs(wrapPI(a - yaw)) < Math.abs(wrapPI(edgeTarget - yaw))) edgeTarget = a;
     }
@@ -901,11 +1017,11 @@ class Tejido extends xb.Script {
       }
     }
   }
-  updateHudPose(h, dt) {
+  updateHudPose(h, dt) {   // ligeramente por debajo de la vista principal
     const yaw = this.headYaw(); this.hudYaw += wrapPI(yaw - this.hudYaw) * Math.min(1, dt * 2);
     const f = new V(-Math.sin(this.hudYaw), 0, -Math.cos(this.hudYaw));
-    this.hud.position.copy(h).addScaledVector(f, 1.0); this.hud.position.y = h.y - 0.38;
-    this.hud.lookAt(h.x, h.y - 0.05, h.z);
+    this.hud.position.copy(h).addScaledVector(f, 1.3); this.hud.position.y = h.y - 0.48;
+    this.hud.lookAt(h.x, h.y - 0.1, h.z);
   }
 }
 
