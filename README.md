@@ -1,41 +1,39 @@
-# TEJIDO · la red como telar (WebXR · XR Blocks)
+# EL REENCANTAMIENTO (WebXR · XR Blocks)
 
-Experiencia VR para Meta Quest 2 y Quest 3 (Quest Browser), hecha con XR Blocks 0.25 sobre three.js 0.186.
+Evolución de TEJIDO para Meta Quest 3 (y Quest 2), hecha con XR Blocks 0.25 sobre three.js 0.186.
 
 ## Archivos
-- `index.html` — página de entrada
-- `tejido.js` — la experiencia ya compilada (incluye three.js y XR Blocks)
-- `simulador-vacio.json` — escena vacía para el simulador de escritorio
-- `src/app.js` — código fuente; `npm install && npm run build` regenera `tejido.js`
+- `index.html`: pantalla inicial (ofrenda, cuatro colores, «Iniciar el rito»)
+- `tejido.js`: la experiencia ya compilada (incluye three.js y XR Blocks)
+- `simulador-vacio.json`: escena vacía para el simulador de escritorio
+- `src/app.js`: código fuente. `npm install && npm run build` regenera `tejido.js`
 
 ## Cómo abrirla en el Quest
-WebXR exige HTTPS (o `localhost`).
-
-**Opción A — publicarla (lo más simple):** sube la carpeta a GitHub Pages, Netlify Drop o cualquier hosting con HTTPS. Abre la URL en el Quest Browser y pulsa «ENTRAR AL TELAR (VR)».
-
-**Opción B — desde tu computador por cable:**
-1. `npm run serve` (sirve en el puerto 8080)
-2. Conecta el Quest por USB con el modo desarrollador activo y ejecuta `adb reverse tcp:8080 tcp:8080`
-3. En el Quest Browser abre `http://localhost:8080`
-
-Necesita conexión a internet la primera vez: XR Blocks descarga los modelos de los mandos desde jsDelivr.
-
-## Controles
-| Acción | Quest | Escritorio (simulador XR Blocks) |
-| --- | --- | --- |
-| Trazar un signo | gatillo sostenido y dibujar en el aire | clic sostenido y arrastrar |
-| Tirar de un hilo (acto I) | apuntar al hilo de color y mantener gatillo | apuntar con el ratón y mantener clic |
-| Tejer una pasada (acto II) | girar el cuerpo una vuelta completa | girar la vista del simulador |
-| Girar sentado | joystick izquierda/derecha (saltos de 30°) | flechas ← → o Q / E |
+WebXR exige HTTPS (o localhost). Sube la carpeta a Netlify Drop, GitHub Pages u otro hosting con HTTPS, ábrela en el Quest Browser, escribe tu ofrenda, elige los colores y pulsa «Iniciar el rito».
 
 ## Recorrido
-0. **Umbral:** negro y un cursor. El primer signo enciende el mundo.
-1. **El enredo:** cuatro hilos de color en distintas direcciones y alturas. Tirar de cada uno te lleva hacia él y abre un túnel en el enredo.
-2. **El telar:** un telar esférico alrededor tuyo. Cada signo se traduce a código de cadena, de ahí a una fila semilla y a una regla de autómata. Una vuelta completa teje la fila alrededor tuyo; 7 pasadas. Si dejas de tejer unos 20 s, el enredo vuelve a entrar.
-3. **El paño:** sales por el cenit, ves la esfera tejida bajo tus pies y el paño se desenrolla frente a ti. Queda guardado en el navegador de ese visor (máximo 5). Al final, el gatillo reinicia.
+0. **Umbral:** lluvia de 0 y 1 (la frase «todo lo que está aquí está hecho para un bien mayor» en UTF-8). Trazas un signo para comenzar.
+1. **Invocación:** el texto aparece y se va; surgen agua, tierra, viento y fuego, hechos de filamentos de luz y teñidos con tu paleta. Apunta a uno y mantén el gatillo para acercarte; al capturarlo queda girando a tu alrededor. Las capturas se acumulan.
+2. **Telar:** tres líneas. Trazas un signo (regla de la línea) y giras 360°. Mientras giras, la altura de la mano sube o baja el tejido, la distancia lo curva y el giro de la muñeca lo tuerce. Cada celda es un cuadro de 0 y 1 con tu ofrenda codificada; por el tejido viajan paquetes de información.
+3. **Lanzamiento:** agarra el telar con el gatillo (se recoge en tu mano), oriéntalo y suelta para lanzarlo. Aterriza en un mar de 0 y 1, se expande, y sus hilos se vuelven corrientes que recorren el mar. Los telares anteriores de ese visor aparecen a lo lejos.
+4. **Fundido:** el gatillo vuelve a empezar.
+
+## Controles
+| Acción | Quest | Escritorio (simulador) |
+| --- | --- | --- |
+| Trazar | gatillo sostenido y dibujar | clic sostenido y arrastrar |
+| Acercar un elemento | apuntar y mantener gatillo | apuntar y mantener clic |
+| Tejer | girar el cuerpo una vuelta | girar la vista |
+| Girar sentado | joystick (saltos de 30°) | ← → o Q / E |
+| Agarrar y lanzar | gatillo sostenido, mover, soltar | clic sostenido, soltar |
+
+## Lo que cambió respecto de TEJIDO
+- El enredo de cables se reemplazó por la lluvia binaria. Sigue en el código: `CONFIG.enredo = true` lo reactiva.
+- Las 7 pasadas pasaron a 3 líneas más altas y separadas.
+- El paño final se reemplazó por el lanzamiento al mar. El khipu se conserva, con un nudo por línea.
 
 ## Sonido
-En `src/app.js`, objeto `SONIDOS` al inicio: pon la ruta de cada archivo (por ejemplo `'./audio/telar.ogg'`), copia los audios junto a `index.html` y ejecuta `npm run build`.
+Objeto `SONIDOS` al inicio de `src/app.js`: fondos por acto (umbral, invocación, telar, mar) y eventos (trazo, elemento capturado, pasada, nudo, agarre, lanzamiento, aterrizaje). Pon las rutas, copia los audios junto a `index.html` y ejecuta `npm run build`.
 
-## Estatuto
-Simulación y especulación. Se inspira en la lógica del khipu y del telar andinos; no reproduce diseños textiles ni símbolos ceremoniales. Los patrones los genera una regla a partir del signo de cada visitante.
+## Estado guardado
+La ofrenda, la paleta y los telares lanzados (hasta 5) se guardan en el navegador de cada visor.
