@@ -807,22 +807,33 @@ class Tejido extends xb.Script {
     };
     this.portal = mk(800, 1120, 0.8, 1.12, 13);          // píldora vertical de vidrio
     this.kb = mk(1024, 400, 1.05, 0.41, 13);             // teclado propio: solo si el visor no ofrece el suyo
-    this.pDot = new THREE.Mesh(new THREE.SphereGeometry(0.006, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(LIMA), depthTest: false, transparent: true }));
-    this.pDot.renderOrder = 14; this.pDot.visible = false; this.add(this.pDot);
-    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-    this.pRay = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: new THREE.Color(HUESO), transparent: true, opacity: 0.25, depthTest: false }));
-    this.pRay.renderOrder = 14; this.pRay.frustumCulled = false; this.pRay.visible = false; this.add(this.pRay);
+    // un rayo por mando: escondido hasta que el visor da la pose real del mando; se recalcula en cada cuadro
+    this.rays = [0, 1].map(() => {
+      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      lg.setAttribute('aA', new THREE.BufferAttribute(new Float32Array([1, 0]), 1));
+      const line = new THREE.Line(lg, new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { uC: { value: new THREE.Color(HUESO) }, uOp: { value: 0.45 } },
+        vertexShader: `attribute float aA; varying float vA; void main(){ vA=aA; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+        fragmentShader: `uniform vec3 uC; uniform float uOp; varying float vA; void main(){ gl_FragColor=vec4(uC,uOp*mix(.15,1.,vA)); }` }));
+      line.renderOrder = 14; line.frustumCulled = false; line.visible = false; this.add(line);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.006, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(LIMA), depthTest: false, transparent: true }));
+      dot.renderOrder = 14; dot.visible = false; this.add(dot);
+      return { line, dot };
+    });
+    this.pDot = this.rays[0].dot;   // compatibilidad
     this.raycaster = new THREE.Raycaster();
     const cols = RITO.colores.map((h, i) => Math.max(0, PALETAS[i].indexOf(h)));
     this.P = { step: 1, texts: ['', '', ''], active: 0, hover: null, rects: [], kbRects: [], op: 0, kbOp: 0, show: true, closing: false, cols, blink: 0, caret: true, dirty: true, flash: null, yaw: 0, anchor: new V(0, 1.6, 0), kbOpen: false, native: false };
     // campo de texto real: el teclado del sistema del Quest escribe aquí (WebXR, Quest Browser 26.1+)
     const inp = this.inp = document.createElement('input');
     inp.type = 'text'; inp.maxLength = 80; inp.autocomplete = 'off'; inp.setAttribute('aria-label', TX.offeringLabel);
-    inp.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none';
+    inp.style.cssText = 'position:fixed;left:8px;top:8px;width:240px;height:36px;font-size:16px;opacity:0.01;border:0;padding:0;z-index:-1';
     document.body.appendChild(inp);
-    inp.addEventListener('input', () => { const P = this.P; P.texts[P.active] = inp.value.slice(0, 80); P.dirty = true; });
-    inp.addEventListener('blur', () => { if (this.P.native) { this.P.kbOpen = false; this.P.native = false; this.P.dirty = true; } });
+    const sync = () => this.syncNative();
+    for (const ev of ['input', 'change', 'keyup', 'compositionend']) inp.addEventListener(ev, sync);
+    inp.addEventListener('blur', () => { this.syncNative(); this.endNative(); });   // al cerrar el teclado, el texto queda en su campo
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
+    this.watchSession = (ses) => { if (!ses || ses.__kbWatch) return; ses.__kbWatch = true;
+      ses.addEventListener('visibilitychange', () => { if (ses.visibilityState === 'visible' && this.P.native) { this.syncNative(); this.endNative(); } }); };
     this.layoutPortal();
   }
   layoutPortal() {
@@ -869,8 +880,7 @@ class Tejido extends xb.Script {
       x.font = `400 14px ${FONT}`; x.fillStyle = 'rgba(230,223,210,.45)'; x.fillText(TX.offeringsHint, 400, 306);
       for (const f of P.rects.filter((r) => r.kind === 'field')) {
         const act = P.active === f.i, hov = P.hover === f.id, t = P.texts[f.i];
-        track(TX.offeringN(f.i), f.x + 4, f.y + 12, 13, act ? LIMA : 'rgba(230,223,210,.45)');
-        track(`${t.length}/80`, f.x + f.w - 4, f.y + 12, 13, 'rgba(230,223,210,.35)', 'right');
+        track(`${TX.offeringN(f.i)}  \u00b7  ${t.length}/80`, 400, f.y + 12, 13, act ? LIMA : 'rgba(230,223,210,.45)', 'center');
         x.font = `300 30px ${FONT}`; let tt = t; while (tt && x.measureText(tt).width > 500) tt = tt.slice(1);
         if (t) { x.fillStyle = HUESO; x.fillText((tt !== t ? '…' : '') + tt, 400, f.y + 54); }
         else { x.font = `italic 300 24px ${FONT}`; x.fillStyle = 'rgba(230,223,210,.3)'; x.fillText(TX.offeringEmpty, 400, f.y + 54); }
@@ -882,8 +892,7 @@ class Tejido extends xb.Script {
     } else {
       RITO.ofrendas.forEach((o, i) => {
         x.font = `italic 300 20px ${FONT}`; x.fillStyle = dim; let oo = o; while (x.measureText(oo).width > 440) oo = oo.slice(0, -2) + '…';
-        x.textAlign = 'left'; x.fillText(oo, 300, 130 + i * 30); x.textAlign = 'center';
-        track(ROMAN[i], 286, 130 + i * 30, 11, 'rgba(230,223,210,.4)', 'right', .1); });
+        x.fillText(`${ROMAN[i]}  ${oo}`, 400, 130 + i * 30); });
       x.font = `300 32px ${FONT}`; x.fillStyle = HUESO; x.fillText(TX.colorsTitle[0], 400, 262); x.fillText(TX.colorsTitle[1], 400, 300);
       x.font = `400 14px ${FONT}`; x.fillStyle = dim; x.fillText(TX.colorsSub, 400, 340);
       x.fillText(TX.colorsHint, 400, 772);
@@ -921,22 +930,55 @@ class Tejido extends xb.Script {
       this.kb.userData.tex.needsUpdate = true;
     }
   }
-  openKeyboard() {
+  openKeyboard() {   // teclado del sistema del Quest: se abre en el campo elegido y se cierra al terminar
     const P = this.P;
     const ses = xb.core?.renderer?.xr?.getSession?.();
-    if (ses && ses.isSystemKeyboardSupported) {   // teclado nativo del visor
-      this.inp.value = P.texts[P.active]; P.native = true; P.kbOpen = true;
-      try { this.inp.blur(); this.inp.focus({ preventScroll: true }); } catch (e) { this.inp.focus(); }
-    } else { P.native = false; P.kbOpen = true; }  // respaldo: teclado propio fuera de la píldora
+    if (ses && ses.isSystemKeyboardSupported) {
+      this.watchSession(ses);
+      P.nativeField = P.active; P.native = true; P.kbOpen = true;
+      this.inp.value = P.texts[P.active];
+      try { this.inp.focus({ preventScroll: true }); } catch (e) { this.inp.focus(); }
+    } else { P.native = false; P.kbOpen = true; }  // sin teclado del sistema (escritorio, emulador): teclado propio
     P.dirty = true;
   }
-  closeKeyboard() { const P = this.P; if (P.native) this.inp.blur(); P.kbOpen = false; P.native = false; P.dirty = true; }
+  syncNative() {   // Meta: el texto solo se lee de value; se copia al campo que abrió el teclado
+    const P = this.P; if (!P.native || P.nativeField == null) return;
+    const v = this.inp.value.slice(0, 80); if (v !== P.texts[P.nativeField]) { P.texts[P.nativeField] = v; P.dirty = true; }
+  }
+  endNative() {
+    const P = this.P; if (!P.native) return;
+    P.native = false; P.kbOpen = false; P.nativeField = null; P.dirty = true;
+  }
+  closeKeyboard() { const P = this.P; if (P.native) { this.syncNative(); this.inp.blur(); this.endNative(); } P.kbOpen = false; P.native = false; P.dirty = true; }
   openPortal() {   // vuelve a la primera pantalla del ciclo, sin las ofrendas anteriores
     const P = this.P; this.act = -1; this.actT = 0;
     P.step = 1; P.texts = ['', '', '']; P.active = 0; this.inp.value = ''; P.hover = null; P.show = true; P.closing = false; P.flash = null; P.kbOpen = false; P.native = false;
     P.cols.forEach((j, i) => THREAD[i].set(PALETAS[i][j]));
     this.layoutPortal(); this.placePortal(); this.cursor.obj.visible = false;
     this.hudText = ''; this.setHud(); sonar('fondo_umbral', true);
+  }
+  tracked() {   // solo mandos con pose real este cuadro (no el ratón ni el gamepad simulados)
+    const xr = xb.core?.renderer?.xr;
+    if (!xr?.isPresenting) return (xb.input?.controllers || []).filter(Boolean);
+    const out = [];
+    for (let i = 0; i < 2; i++) { const c = xr.getController(i); if (c && c.visible) out.push(c); }
+    return out;
+  }
+  updatePointers() {
+    const xr = xb.core?.renderer?.xr, pres = !!xr?.isPresenting;
+    const mode = this.act === -1 ? 'portal' : (this.act === 1 || (this.act === 3 && this.phase === 'reposo')) ? 'free' : 'off';
+    for (let i = 0; i < 2; i++) {
+      const R = this.rays[i], c = pres ? xr.getController(i) : null;
+      if (!c || !c.visible || mode === 'off' || this.restarting) { R.line.visible = R.dot.visible = false; continue; }
+      c.getWorldPosition(this.tmp); c.getWorldQuaternion(this.q); const o = this.tmp.clone(), d = new V(0, 0, -1).applyQuaternion(this.q);
+      let end = o.clone().addScaledVector(d, 2.2), live = false;
+      if (mode === 'portal' && this.portal.visible) { const hit = this.portalHit(c); if (hit) { end = hit.point; live = !!hit.id; } }
+      else if (this.backBtn.visible && this.backHit(c)) { this.raycaster.set(o, d); const hh = this.raycaster.intersectObject(this.backBtn, false)[0]; if (hh) { end = hh.point; live = true; } }
+      else if (this.recHover >= 0 && this.recCtrl === c && this.recPoint) { end = this.recPoint; live = true; }
+      const a = R.line.geometry.attributes.position; a.setXYZ(0, o.x, o.y, o.z); a.setXYZ(1, end.x, end.y, end.z); a.needsUpdate = true;
+      R.line.visible = true; R.line.material.uniforms.uOp.value = live ? 0.6 : 0.3;
+      R.dot.visible = live; if (live) { R.dot.position.copy(end); R.dot.scale.setScalar(Math.max(1, o.distanceTo(end) * 0.8)); }
+    }
   }
   placePortal() {
     const P = this.P; P.yaw = this.headYaw(); this.head(P.anchor);
@@ -955,7 +997,7 @@ class Tejido extends xb.Script {
     const P = this.P; if (!id || P.closing) return;
     P.flash = { id, t: 0.18 }; P.dirty = true; sonar('tecla');
     if (P.step === 1) {
-      if (id.startsWith('campo')) { const i = +id[5]; if (i !== P.active && P.native) this.inp.blur(); P.active = i; this.openKeyboard(); return; }
+      if (id.startsWith('campo')) { const i = +id[5]; if (P.native) this.closeKeyboard(); P.active = i; this.openKeyboard(); return; }
       if (id === 'continuar') {
         const empty = P.texts.findIndex((t) => !t.trim());
         if (empty >= 0) { P.active = empty; this.openKeyboard(); return; }
@@ -1003,7 +1045,6 @@ class Tejido extends xb.Script {
     if (P.closing && P.op < 0.02) { P.op = 0; P.closing = false; this.beginUmbral(); }
     this.portal.material.opacity = P.op; this.portal.visible = P.op > 0.01;
     this.kb.material.opacity = P.kbOp; this.kb.visible = P.kbOp > 0.01;
-    this.pDot.visible = this.pRay.visible = false;
     if (!this.portal.visible) return;
     const dy = wrapPI(this.headYaw() - P.yaw); if (Math.abs(dy) > 0.9) P.yaw += dy * Math.min(1, dt * 1.6);
     P.anchor.lerp(h, Math.min(1, dt * 1.2));
@@ -1012,14 +1053,10 @@ class Tejido extends xb.Script {
     this.portal.lookAt(P.anchor.x, P.anchor.y, P.anchor.z); this.portal.updateMatrixWorld();
     this.kb.position.set(P.anchor.x + fx * 1.05, P.anchor.y - 0.62, P.anchor.z + fz * 1.05);   // abajo y más cerca, inclinado hacia quien escribe
     this.kb.lookAt(P.anchor.x, P.anchor.y + 0.15, P.anchor.z); this.kb.updateMatrixWorld();
-    let hover = null, hitC = null, hitP = null;
-    if (!P.closing) for (const c of xb.input?.controllers || []) { if (!c) continue; const r = this.portalHit(c); if (r && r.id) { hover = r.id; hitC = c; hitP = r.point; } }
+    let hover = null;
+    if (!P.closing) for (const c of this.tracked()) { const r = this.portalHit(c); if (r && r.id) hover = r.id; }
     if (hover !== P.hover) { P.hover = hover; P.dirty = true; }
-    if (hitP) {   // el puntero aparece solo sobre lo que se puede tocar
-      this.pDot.visible = this.pRay.visible = true; this.pDot.position.copy(hitP);
-      const a = this.pRay.geometry.attributes.position, o = hitC.getWorldPosition(new V());
-      a.setXYZ(0, o.x, o.y, o.z); a.setXYZ(1, hitP.x, hitP.y, hitP.z); a.needsUpdate = true;
-    }
+    if (P.native) this.syncNative();   // lectura continua mientras el teclado del visor está abierto
     P.blink += dt; if (P.blink > 0.53) { P.blink = 0; P.caret = !P.caret; if (P.step === 1 && P.kbOpen) P.dirty = true; }
     if (P.flash) { P.flash.t -= dt; if (P.flash.t <= 0) { P.flash = null; P.dirty = true; } }
     if (P.dirty) this.drawPortal();
@@ -1167,8 +1204,8 @@ class Tejido extends xb.Script {
   updateRecognition(dt, h) {
     const on = this.act === 3 && this.phase === 'reposo' && this.currents && this.t - this.landT > 5;
     let hit = -1, hp = null, hc = null, best = 0.05;
-    if (on) { this.stage.updateMatrixWorld(); for (const c of xb.input?.controllers || []) {
-      if (!c) continue; c.getWorldPosition(this.tmp); c.getWorldQuaternion(this.q); const o = this.tmp.clone(), d = new V(0, 0, -1).applyQuaternion(this.q);
+    if (on) { this.stage.updateMatrixWorld(); for (const c of this.tracked()) {
+      c.getWorldPosition(this.tmp); c.getWorldQuaternion(this.q); const o = this.tmp.clone(), d = new V(0, 0, -1).applyQuaternion(this.q);
       const P = this.currents.pos, w = new V();
       for (let i = 0; i < this.currents.n; i += 3) { if (this.currents.siz[i] <= 0) continue;
         w.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(this.stage.matrixWorld).sub(o); const al = w.dot(d); if (al < 1) continue;
@@ -1180,9 +1217,8 @@ class Tejido extends xb.Script {
       const L = this.recLabel, dir = hp.clone().sub(h), dist = dir.length(); L.scale.setScalar(clamp(dist / 4, 1, 4));
       L.position.copy(hp).add(new V(0, 0.7 * L.scale.x, 0)).addScaledVector(dir.normalize(), -0.2); L.lookAt(h);
       L.translateX(0.62 * L.scale.x);
-      this.pDot.visible = this.pRay.visible = true; this.pDot.position.copy(hp); this.pDot.scale.setScalar(dist * 1.5);
-      const a = this.pRay.geometry.attributes.position, o = hc.getWorldPosition(new V()); a.setXYZ(0, o.x, o.y, o.z); a.setXYZ(1, hp.x, hp.y, hp.z); a.needsUpdate = true;
-    } else this.pDot.scale.setScalar(1);
+    }
+    this.recCtrl = hc; this.recPoint = hp;
     const L = this.recLabel; L.material.opacity += ((hit >= 0 ? 1 : 0) - L.material.opacity) * Math.min(1, dt * 8); L.visible = L.material.opacity > 0.01;
     // al encontrar las tres (o tras un rato), aparece el botón para volver al inicio
     const B = this.backBtn, showB = on && (this.foundSet.size >= 3 || this.t - this.landT > 75);
@@ -1479,7 +1515,7 @@ class Tejido extends xb.Script {
     const pres = !!xb.core?.renderer?.xr?.isPresenting;
     if (pres && !this.wasPresenting && this.act === -1) this.placePortal();   // al entrar en VR aparece la ventana de la ofrenda
     this.wasPresenting = pres;
-    this.updatePortal(dt, h); this.updateRecognition(dt, h);
+    this.updatePortal(dt, h); this.updateRecognition(dt, h); this.updatePointers();
     if (this.restarting) this.updateRestart(dt);
     this.updateMotes(dt, h);
     if (this.loom.visible && this.act >= 2) this.flickerGrid(dt);
@@ -1521,7 +1557,7 @@ class Tejido extends xb.Script {
   updateInvocacion(dt, h) {
     const vis = clamp((this.actT - 4) / 2.5, 0, 1);       // el texto se va antes de que aparezcan los elementos
     let aimed = null;
-    for (const c of xb.input?.controllers || []) { const a = c && this.aimedEntity(c); if (a) aimed = a; }
+    for (const c of this.tracked()) { const a = this.aimedEntity(c); if (a) aimed = a; }
     for (const e of this.entities) {
       const u = e.mat.uniforms;
       let glow = 0;
