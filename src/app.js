@@ -2,6 +2,7 @@
 // Portal (ofrenda y colores, dentro de VR) · Acto 0 umbral · Acto I invocación · Acto II telar · Acto III lanzamiento · reinicio sin salir de VR
 import * as THREE from 'three';
 import * as xb from 'xrblocks';
+import { instalarServidores } from './servidores.js';
 
 /* ------------------------------------------------------------------ */
 /* Sonido: pega aquí las URLs de tus archivos (mismo servidor).         */
@@ -48,16 +49,19 @@ const TX = {
   loomTurn: (n) => [`The loom \u00b7 row ${n} of 3`, 'turn a full circle; your hand guides the weave'],
   rule: (n, c) => `rule ${n} \u00b7 ${c}`,
   releaseReady: ['The release', 'Grab the loom and throw it into the firmament'],
-  releaseHeld: ['The release', 'release the trigger to throw it'],
+  releaseHeld: ['The release', 'swing and release the trigger to throw it'],
+  servers: ['The servers', 'your loom is written into a data centre in Athens'],
+  rising: ['Rising over the network', 'look down \u00b7 Athens, without north or south'],
+  world: ['Your loom in the servers of the world', 'twelve remote nodes receive your rows'],
   travels: (o) => `\u201c${o}\u201d travels through the network`,
-  spread: ['Your loom spreads through the firmament', 'point at a thread to find your offerings'],
+  spread: ['Your loom lives in the servers of the world', 'point at a thread to find your offerings'],
   ending: ['Your trace remains in the cosmos of the internet', 'trigger: begin again'],
   hud: {
     rite: 'RITE 001', offering: 'OFFERING 1/2', colours: 'COLOURS 2/2', signal: 'SIGNAL \u25ae\u25ae\u25ae\u25ae\u25af', input: 'INPUT: TRIGGER',
     invocation: 'INVOCATION', point: 'POINT AND PRESS THE TRIGGER', approaching: 'APPROACHING',
     loom: 'LOOM', row: 'ROW', turn: 'TURN YOUR BODY TO WEAVE', sign: 'SIGN \u2192 RULE', height: 'HEIGHT', reach: 'REACH', twist: 'TWIST',
     release: 'RELEASE', grab: 'GRAB THE LOOM AND THROW IT INTO THE FIRMAMENT', offerings: 'THE THREE OFFERINGS', find: 'POINT AT A THREAD TO FIND YOUR OFFERINGS', found: (n) => `FOUND ${n} OF 3`, come: 'THE ELEMENTS COME TO YOU', rows: '3 ROWS \u00b7 864 CELLS',
-    network: 'NETWORK', contact: 'CONTACT', again: 'TRIGGER: BEGIN AGAIN', draw: 'DRAW A SIGN IN THE AIR',
+    network: 'NETWORK', srv: { pasillo: 'WRITING \u00b7 ATH-01 \u00b7 ATHENS', elevar: 'RISING OVER THE NETWORK', mundo: '12 NODES \u00b7 3 ROWS' }, contact: 'CONTACT', again: 'TRIGGER: BEGIN AGAIN', draw: 'DRAW A SIGN IN THE AIR',
   },
 };
 const THREAD = COLORES_DEF.map((c) => new THREE.Color(c));       // la paleta del rito (se reemplaza al iniciar)
@@ -493,6 +497,7 @@ class Tejido extends xb.Script {
     this.buildLoom();
     this.buildUI(); this.buildStroke(); this.buildUmbral();
     this.buildMotes(); this.buildPortal(); this.buildRecognition();
+    this.buildOrb(); this.buildGrabCue(); this.buildSuspension(); this.buildServers();   // esfera del signo, asas, suspensión y servidores
     this.act = -1; this.t = 0; this.actT = 0;          // -1: portal (ofrenda y colores dentro de VR)
     this.recovered = 0; this.carried = [];
     this.row = 0; this.phase = 'trazar'; this.swept = 0; this.lastActivity = 0; this.pull = null; this.strokeOn = null;
@@ -561,7 +566,7 @@ class Tejido extends xb.Script {
     // halo suave, no un destello: un gradiente radial muy tenue que crece con la cercanía
     const hc = document.createElement('canvas'); hc.width = hc.height = 128; const hx = hc.getContext('2d'), gr = hx.createRadialGradient(64, 64, 0, 64, 64, 64);
     gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(.25, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); hx.fillStyle = gr; hx.fillRect(0, 0, 128, 128);
-    const htex = new THREE.CanvasTexture(hc);
+    const htex = this.htex = new THREE.CanvasTexture(hc);
     for (const e of this.entities) {
       e.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: htex, color: THREAD[e.k], transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
       e.halo.visible = false; this.add(e.halo);
@@ -629,9 +634,9 @@ class Tejido extends xb.Script {
       const mat = new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
         uniforms: { uPat: { value: pat }, uMask: { value: mask }, uTime: shared.uTime, uNW: { value: NW }, uNP: { value: NP }, uOp: { value: 1 },
-          uCA: { value: new THREE.Color() }, uCB: { value: new THREE.Color() }, uWarp: { value: new THREE.Color('#7d7365') }, uGround: { value: new THREE.Color('#3a3128') } },
+          uCA: { value: new THREE.Color() }, uCB: { value: new THREE.Color() }, uMotif: { value: new THREE.Color(HUESO).multiplyScalar(.95) }, uWarp: { value: new THREE.Color('#7d7365') }, uGround: { value: new THREE.Color('#3a3128') } },
         vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*position); gl_Position=projectionMatrix*viewMatrix*w; }`,
-        fragmentShader: `uniform sampler2D uPat, uMask; uniform float uTime, uNW, uNP, uOp; uniform vec3 uCA, uCB, uWarp, uGround; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+        fragmentShader: `uniform sampler2D uPat, uMask; uniform float uTime, uNW, uNP, uOp; uniform vec3 uCA, uCB, uWarp, uGround, uMotif; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
           float hs(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
           vec4 P(vec2 ij){ return texture2D(uPat,(mod(ij,vec2(uNW,uNP))+.5)/vec2(uNW,uNP)); }
           void main(){
@@ -650,7 +655,7 @@ class Tejido extends xb.Script {
               float oL=P(ij+vec2(-1.,0.)).r, oR=P(ij+vec2(1.,0.)).r;
               float e=f.x<.5?((over&&oL>.5)?1.:pow(sin(3.1416*f.x),.6)):((over&&oR>.5)?1.:pow(sin(3.1416*f.x),.6));   // se hunde al pasar bajo la urdimbre
               float fib=.86+.07*sin(g.y*22.+g.x*3.1+hs(vec2(ij.y,1.))*6.)+.14*(hs(floor(g*vec2(4.,16.)))-.5);   // fibras torcidas
-              vec3 base=fig?(mod(ij.y,12.)<6.?uCA:uCB):uGround;
+              vec3 base=p.b>.5?uMotif:(fig?(mod(ij.y,12.)<6.?uCA:uCB):uGround);   // el signo en hilo hueso
               c=base*pr*fib*(.45+.55*e)*1.2;
             } else {
               float pr=sqrt(max(0.,1.-pow((f.x-.5)/(ww*.5),2.)));
@@ -1173,6 +1178,7 @@ class Tejido extends xb.Script {
     this.motes.n = 0; this.motes.dirty = true; this.motes.flush();
     // paisaje
     const su = this.sea.material.uniforms; this.sea.visible = false; su.uOp.value = 0; su.uSpread.value = 0;
+    this.resetServers();
     for (const k of ['currents', 'prev']) { const o = this[k]; if (o) { this.stage.remove(o.obj); o.obj.geometry.dispose(); o.mat.dispose(); this[k] = null; } }
   }
 
@@ -1187,29 +1193,32 @@ class Tejido extends xb.Script {
   }
   drawRecLabel(o) {
     const x = this.recLabel.userData.c.getContext('2d'); x.clearRect(0, 0, 1024, 300);
-    x.fillStyle = 'rgba(12,10,8,.66)'; x.beginPath(); x.roundRect(150, 40, 860, 230, 18); x.fill();
+    x.fillStyle = 'rgba(12,10,8,.66)'; x.beginPath(); x.roundRect(150, 40, 860, 252, 18); x.fill();
     x.strokeStyle = HUESO; x.globalAlpha = .7; x.lineWidth = 2; x.beginPath(); x.moveTo(8, 292); x.lineTo(120, 150); x.lineTo(1000, 150); x.stroke(); x.globalAlpha = 1;
     x.fillStyle = HUESO; x.font = `500 30px ${FONT}`; x.textBaseline = 'middle'; x.textAlign = 'left';
     x.fillText(`${TX.offeringN(o)} · ${TX.elements[OFF_EL[o]].toUpperCase()}`, 170, 104);
     x.font = `italic 300 40px ${FONT}`; let t = `“${RITO.ofrendas[o]}”`; while (x.measureText(t).width > 820) t = t.slice(0, -3) + '…”';
-    x.fillText(t, 170, 196); x.font = `400 24px ${FONT}`; x.globalAlpha = .6; x.fillText(TX.travelling, 170, 242); x.globalAlpha = 1;
+    x.fillText(t, 170, 180); x.font = `400 24px ${FONT}`; x.globalAlpha = .6; x.fillText(TX.travelling, 170, 226);
+    x.globalAlpha = .85; x.fillText('\u2192 ' + this.nodeNames(o).join(' \u00b7 '), 170, 258); x.globalAlpha = 1;
     this.recLabel.userData.tex.needsUpdate = true;
   }
   tintCurrents(o) {   // la ofrenda señalada se ilumina; las demás se apagan un poco
+    if (this.mapMat) this.mapMat.uniforms.uFocus.value = o;
     const C = this.currents; if (!C) return;
     for (let i = 0; i < C.n; i++) { const f = o < 0 ? 1 : this.curOff[i] === o ? 1.9 : 0.35;
       C.col[i * 4] = this.curBase[i * 3] * f; C.col[i * 4 + 1] = this.curBase[i * 3 + 1] * f; C.col[i * 4 + 2] = this.curBase[i * 3 + 2] * f; }
     C.dirty = true;
   }
   updateRecognition(dt, h) {
-    const on = this.act === 3 && this.phase === 'reposo' && this.currents && this.t - this.landT > 5;
+    const src = this.recSrc || (this.currents && { n: this.currents.n, pos: this.currents.pos, off: this.curOff, siz: this.currents.siz });
+    const on = this.act === 3 && this.phase === 'reposo' && src && this.t - this.landT > (this.recSrc ? 1.5 : 5);
     let hit = -1, hp = null, hc = null, best = 0.05;
     if (on) { this.stage.updateMatrixWorld(); for (const c of this.tracked()) {
       c.getWorldPosition(this.tmp); c.getWorldQuaternion(this.q); const o = this.tmp.clone(), d = new V(0, 0, -1).applyQuaternion(this.q);
-      const P = this.currents.pos, w = new V();
-      for (let i = 0; i < this.currents.n; i += 3) { if (this.currents.siz[i] <= 0) continue;
+      const P = src.pos, w = new V(), stp = this.recSrc ? 1 : 3;
+      for (let i = 0; i < src.n; i += stp) { if (src.siz && src.siz[i] <= 0) continue;
         w.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).applyMatrix4(this.stage.matrixWorld).sub(o); const al = w.dot(d); if (al < 1) continue;
-        const ang = Math.sqrt(Math.max(0, w.lengthSq() - al * al)) / al; if (ang < best) { best = ang; hit = this.curOff[i]; hp = w.add(o).clone(); hc = c; } }
+        const ang = Math.sqrt(Math.max(0, w.lengthSq() - al * al)) / al; if (ang < best) { best = ang; hit = src.off[i]; hp = w.add(o).clone(); hc = c; } }
     } }
     if (hit !== this.recHover) { this.recHover = hit; this.recDwell = 0; this.tintCurrents(hit); if (hit >= 0) { this.drawRecLabel(hit); sonar('tecla'); } }
     if (hit >= 0) {
@@ -1298,7 +1307,7 @@ class Tejido extends xb.Script {
     const raw = S.pts3.map((p) => [p.dot(S.right), p.dot(S.up)]);
     let len = 0; for (let i = 1; i < raw.length; i++) len += Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
     if (len < 0.08) return;
-    this.strokeCenter = S.pts3.reduce((a, p) => a.add(p), new V()).divideScalar(S.pts3.length);
+    this.strokeCenter = S.pts3.reduce((a, p) => a.add(p), new V()).divideScalar(S.pts3.length); this.sigRight = S.right; this.sigUp = S.up;
     const tr = translateStroke(raw);
     if (this.act === 0) { this.firstSign = tr; this.goAct(1); return; }
     if (this.act === 2) this.startPasada(tr);
@@ -1339,9 +1348,9 @@ class Tejido extends xb.Script {
 
   startPasada(tr) {
     const slot = SLOT0 + (this.row % NSLOTS); drawStrokeGlyph(slot, tr.pts);
-    const rows = automaton(tr.seed, tr.rule, SUB);
-    this.rows.push({ seed: tr.seed, rule: tr.rule, slot, rows, corners: tr.corners, code: tr.codes.join(''), placed: new Array(COLS).fill(null), order: 0 });
-    this.setClothPattern(this.row, tr.rule);
+    const rows = automaton(tr.seed, tr.rule, SUB), pix = this.pixelSign(tr.pts);
+    this.rows.push({ seed: tr.seed, rule: tr.rule, slot, rows, pix, corners: tr.corners, code: tr.codes.join(''), placed: new Array(COLS).fill(null), order: 0 });
+    this.setClothPattern(this.row, tr.rule); this.stampMotif(this.row, pix);   // el signo, en píxeles, entra al dibujo de su hilera
     // etapas: 1 el signo se condensa · 2 viaja a su hilera · 3 aparece su código · 4 se teje
     this.phase = 'consagrar'; this.consT = 0; this.codeShown = false;
     const c = this.strokeCenter || this.head(new V()).add(new V(0, 0, -1));
@@ -1406,6 +1415,7 @@ class Tejido extends xb.Script {
   }
   launch() {   // una sola curva continua: sale con el impulso de la mano, se eleva y cae sobre las montañas
     const G_ = this.grab; this.grab = null; if (!G_) return;
+    if (this.srvW) { this.launchToServers(G_); return; }   // la esfera queda suspendida y el telar se escribe en los servidores
     const hs = G_.hist, stQi = this.stage.getWorldQuaternion(new THREE.Quaternion()).invert();
     let vel = new V();
     if (hs.length > 2) { const a = hs[Math.max(0, hs.length - 6)], b = hs[hs.length - 1]; vel = b.p.clone().sub(a.p).divideScalar(Math.max(1e-3, b.t - a.t)); }
@@ -1489,6 +1499,8 @@ class Tejido extends xb.Script {
     if (this.act === 3) {
       if (this.phase === 'listo') lines.push(...TX.releaseReady);
       if (this.phase === 'agarrado') lines.push(...TX.releaseHeld);
+      if (this.phase === 'servidores' && this.srv) lines.push(...{ pasillo: TX.servers, elevar: TX.rising, mundo: TX.world }[this.srv.stage]);
+      if (this.phase === 'reposo' && this.srv) lines.push(...TX.spread);
       if (this.phase === 'reposo' && this.restartHint) lines.push(...TX.spread);
     }
     if (this.act === 4) lines.push(...TX.ending);
@@ -1515,7 +1527,7 @@ class Tejido extends xb.Script {
     const pres = !!xb.core?.renderer?.xr?.isPresenting;
     if (pres && !this.wasPresenting && this.act === -1) this.placePortal();   // al entrar en VR aparece la ventana de la ofrenda
     this.wasPresenting = pres;
-    this.updatePortal(dt, h); this.updateRecognition(dt, h); this.updatePointers();
+    this.updatePortal(dt, h); this.updateRecognition(dt, h); this.updatePointers(); this.updateGrabCue(dt, h);
     if (this.restarting) this.updateRestart(dt);
     this.updateMotes(dt, h);
     if (this.loom.visible && this.act >= 2) this.flickerGrid(dt);
@@ -1631,26 +1643,24 @@ class Tejido extends xb.Script {
       if (prog >= 1) { for (let k = 0; k < COLS; k++) if (!R.placed[k]) this.placeColumn(this.row, k); this.completePasada(); }
     }
   }
-  updateConsagrar(dt, h) {   // el signo se condensa, viaja a su hilera y deja ver su código, en momentos distintos
+  updateConsagrar(dt, h) {   // el signo queda dentro de una esfera, se vuelve píxeles, viaja a su hilera y se teje
     this.consT += dt; const T = this.consT, R = this.rows[this.row];
     const y = this.relYaw(), target = this.loom.localToWorld(loomPoint(y, ROW_LAT[this.row], LOOM_R * 0.96));
-    let p, size;
-    if (T < 1.1) { p = this.sigilFrom.clone(); size = THREE.MathUtils.lerp(0.12, 0.42, ease(T / 1.1)); }
-    else { const u = ease(Math.min(1, (T - 1.1) / 1.5)); p = this.sigilFrom.clone().lerp(target, u); p.y += Math.sin(u * Math.PI) * 0.4; size = THREE.MathUtils.lerp(0.42, 0.3, u); }
-    this.sigil.set(0, p.x, p.y, p.z, this.sigilSlot, BLANCO, size * 1.15, 1); this.sigil.flush();
-    if (T > 2.7 && !this.codeShown) { this.codeShown = true; this.showLow(TX.rule(R.rule, R.code.slice(0, 16)), 3.4); }
-    if (T > 3.3) {
-      this.sigil.set(0, 0, 0, 0, this.sigilSlot, LANA, 0, 0); this.sigil.flush();
+    this.updateOrbSign(T, target, R);
+    if (T > 2.9 && !this.codeShown) { this.codeShown = true; this.showLow(TX.rule(R.rule, R.code.slice(0, 16)), 3.4); }
+    if (T > 3.6) {
+      this.sigil.set(0, 0, 0, 0, this.sigilSlot, LANA, 0, 0); this.sigil.flush(); this.hideOrb();
       this.phase = 'girar'; this.swept = 0; this.lastYaw = this.relYaw(); this.startYaw = this.lastYaw; this.lastActivity = this.t; this.setHud();
     }
   }
   updateLanzamiento(dt, h) {
     if (this.grab) this.updateGrab(dt);
     if (this.flight) this.updateFlight(dt);
+    if (this.srv) this.updateServers(dt, h);
     this.weft.mat.uniforms.uScale.value = Math.max(0.1, this.loom.scale.x);
     const su = this.sea.material.uniforms;
-    if (this.sea.visible) su.uOp.value = Math.min(1, su.uOp.value + dt / 3);
-    if (this.phase === 'reposo') {
+    if (this.sea.visible && !this.srv) su.uOp.value = Math.min(1, su.uOp.value + dt / 3);
+    if (this.phase === 'reposo' && !this.srv) {
       const T = this.t - this.landT, e = ease(Math.min(1, T / 8));
       this.loom.quaternion.copy(this.landQ).slerp(new THREE.Quaternion(), ease(Math.min(1, T / 2.5)));
       this.loom.scale.set(THREE.MathUtils.lerp(this.landS.x, 2.6, e), THREE.MathUtils.lerp(this.landS.y, 0.12, e), THREE.MathUtils.lerp(this.landS.z, 2.6, e));
@@ -1753,7 +1763,7 @@ class Tejido extends xb.Script {
     } else if (this.act >= 3) {
       const rec = this.phase === 'reposo';
       offerings(rec ? this.foundSet : null);
-      track(rec ? (this.foundSet?.size ? H_.found(this.foundSet.size) : H_.find) : H_.grab, m + 12, Hh - m - 22, 22, .55);
+      track(rec ? (this.foundSet?.size ? H_.found(this.foundSet.size) : H_.find) : this.srv ? H_.srv[this.srv.stage] : H_.grab, m + 12, Hh - m - 22, 22, .55);
     }
     c.globalAlpha = 1; this.frameTex.needsUpdate = true;
   }
@@ -1781,6 +1791,7 @@ options.xrButton.enabled = false;   // botón propio: pide la sesión directamen
 if (navigator.xr && 'offerSession' in navigator.xr) { try { Object.defineProperty(navigator.xr, 'offerSession', { value: undefined, configurable: true }); } catch (e) { /* nada */ } }
 
 const diag = (ok, t) => window.__diag?.(ok, t);
+instalarServidores(Tejido.prototype, { THREAD, HUESO, LIMA, FONT, OFF_EL, TX, RITO, G, GlyphCloud, shared, toBits, loomPoint, LOOM_R, sonar, BLANCO, ease });
 xb.add(new Tejido());
 try {
   await xb.init(options);

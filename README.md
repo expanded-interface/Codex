@@ -62,3 +62,13 @@ La paleta y los telares lanzados (hasta 5); la ofrenda se guarda, pero no vuelve
 - **Telar:** cada hilera es una banda de tela tejida en un shader (urdimbre y trama que se cruzan, flotados de color, fibras, grosor variable). Su dibujo sale de los bits de su ofrenda, con la regla del signo. El signo es más luminoso y de trazo más fino.
 - **Firmamento:** montañas con puntos más finos y numerosos; la estrella está en lo alto, sobre el lugar donde cayó el telar.
 - **Reconocimiento:** cada hebra pertenece a una ofrenda. Al señalarla se ilumina y aparece su ficha («travelling to the servers of this experience»). Al encontrar las tres aparece «Back to the beginning».
+
+## Del telar a los servidores (diciembre 2026)
+- **Signo en esfera:** al terminar el trazo, una esfera de vidrio envuelve el signo; el signo se vuelve una grilla de 10×10 píxeles, viaja dentro de la esfera hasta su hilera y queda tejido en hilo hueso, repetido doce veces en la banda.
+- **Asas para agarrar:** con el telar cerrado aparecen tres anillos lima en la esfera, frente a la vista, y un anillo con «HOLD TRIGGER» en la punta de cada mando.
+- **Esfera suspendida:** al lanzarla, la esfera sube y queda suspendida frente a quien la lanzó, con un halo y un hilo de luz que la une a la mano.
+- **Servidores (A):** alrededor aparece el pasillo de un centro de datos en Atenas. Hilos bajan de la esfera a los racks; las luces de estado se encienden con los bits de cada ofrenda y tres fichas muestran qué se escribe.
+- **Elevación:** quien mira no se mueve: el mundo desciende y se encoge, y el pasillo queda en el centro del mapa, en Atenas. Conviene mirar hacia abajo.
+- **Mundo (B):** el mapa es un disco azimutal equidistante centrado en Atenas, girado 137° (sin norte arriba ni sur abajo), con anillos a 5 000, 10 000 y 15 000 km. El disco se cierra en un globo con Atenas al frente; hebras torcidas llevan cada ofrenda a cuatro nodos remotos (Frankfurt, Dublín, Singapur, São Paulo, Tokio, Virginia, Sídney, Johannesburgo, Bombay, Santiago, Dubái, Estocolmo).
+- **Reconocimiento:** se señalan las hebras del globo; la ficha suma los nodos de esa ofrenda. Con las tres encontradas aparece «Back to the beginning».
+- **Archivos nuevos:** `src/servidores.js` (esta secuencia) y `src/landmask.js` (tierra del mundo en grilla de 1°, 8 KB).
