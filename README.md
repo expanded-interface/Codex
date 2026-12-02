@@ -1,4 +1,4 @@
-# EL REENCANTAMIENTO (WebXR · XR Blocks)
+# RE-ENCHANTMENT CODEX · El reencantamiento (WebXR · XR Blocks)
 
 Evolución de TEJIDO para Meta Quest 3 (y Quest 2), hecha con XR Blocks 0.25 sobre three.js 0.186.
 
@@ -42,3 +42,14 @@ Objeto `SONIDOS` al inicio de `src/app.js`: fondos por acto (umbral, invocación
 
 ## Estado guardado
 La paleta y los telares lanzados (hasta 5); la ofrenda se guarda, pero no vuelve a aparecer escrita al reiniciar se guardan en el navegador de cada visor.
+
+## Dirección de arte (diciembre 2026)
+- **Visor (A):** marco de instrumento que sigue la mirada con retraso: tiempo del rito, estado, instrucción, cinta de rumbo y lecturas reales (giro, altura, alcance, torsión, extensión de la red).
+- **Fondo (A+B):** tela oscura `#0d0a08` con un códex tenue de 1 y 0 en hueso.
+- **Entrada (C):** cápsula de vidrio. La ofrenda se escribe con el **teclado del sistema del Quest** (Quest Browser 26.1+, `session.isSystemKeyboardSupported`); si el visor no lo ofrece, aparece un teclado propio fuera de la cápsula. En escritorio sirve el teclado físico.
+- **Invocación (B):** cada elemento es un bordado en puntada corrida: agua y viento en bucles en espejo, tierra en rombos escalonados, fuego en zigzags que suben.
+- **Telar (B):** punto de cruz en los cuatro colores; la urdimbre se ve como puntadas.
+- **Esfera (C):** al cerrarse el telar aparece una esfera de meridianos con las tres hileras como bandas en espejo.
+- **Red (A):** el relieve es un panel de LED; la red se expande en manchas y hebras de los cuatro colores.
+- **Paleta:** hueso `#ebe4d6`, lima `#cdef45` (solo lo interactivo), agua `#2fc6b4`, tierra `#f39a24`, viento `#7d8cff`, fuego `#ff5c82`.
+- **Textos:** todos en inglés, en el objeto `TX` al inicio de `src/app.js` (y en `index.html` para la portada).

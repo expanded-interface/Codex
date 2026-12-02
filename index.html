@@ -1,25 +1,24 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>El reencantamiento</title>
+<title>Re-enchantment Codex</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
 <style>
-  :root{--ink:#ececec;--dim:#9a9a9a;--line:rgba(236,236,236,.22)}
+  :root{--ink:#ebe4d6;--dim:rgba(235,228,214,.6);--line:rgba(235,228,214,.38);--lima:#cdef45}
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:#050505;color:var(--ink);font:15px/1.6 "Red Hat Mono",ui-monospace,monospace;overflow:hidden}
+  html,body{margin:0;height:100%;background:#0d0a08;color:var(--ink);font:15px/1.6 "Red Hat Mono",ui-monospace,monospace;overflow:hidden}
   #lluvia{position:fixed;inset:0;width:100%;height:100%;z-index:0}
   #intro{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;overflow:auto}
-  .membrana{position:relative;width:min(760px,100%);padding:clamp(28px,5vw,56px) clamp(22px,5vw,60px);text-align:center;
-    background:radial-gradient(120% 90% at 50% 20%,rgba(40,40,44,.72),rgba(10,10,12,.82));
-    border-radius:46% 54% 48% 52% / 10% 12% 9% 11%;
-    box-shadow:0 0 0 1px var(--line),0 0 0 7px rgba(236,236,236,.04),0 0 80px rgba(0,0,0,.8);backdrop-filter:blur(3px)}
-  h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 18px;letter-spacing:.01em}
-  .rito{font-style:italic;font-weight:300;color:#d6d6d6;margin:0 auto 22px;max-width:56ch}
-  .pregunta{font-style:italic;font-weight:300;color:#fff;margin:0 0 14px}
+  .membrana{position:relative;width:min(560px,100%);padding:clamp(56px,8vw,96px) clamp(48px,7vw,88px);text-align:center;   /* cápsula de vidrio (dirección C) */
+    background:linear-gradient(180deg,rgba(30,26,22,.80),rgba(14,11,9,.86));border-radius:280px;
+    box-shadow:0 0 0 1px var(--line),0 0 0 2px rgba(242,181,200,.16),0 0 0 3px rgba(191,227,230,.14),0 0 80px rgba(0,0,0,.8);backdrop-filter:blur(10px)}
+  h1{font-weight:300;font-size:clamp(28px,4.2vw,40px);line-height:1.1;margin:0 0 18px;letter-spacing:.01em}
+  .rito{font-style:italic;font-weight:300;color:var(--dim);margin:0 auto 22px;max-width:56ch}
+  .pregunta{font-style:italic;font-weight:300;color:var(--ink);margin:0 0 14px}
   label.lab{display:block;text-align:left;font-size:12px;color:var(--dim);margin:0 auto 4px;max-width:560px}
   #ofrenda{width:100%;max-width:560px;font:inherit;font-size:16px;color:#fff;background:transparent;border:0;border-bottom:1px solid rgba(236,236,236,.45);
     padding:8px 2px;outline:none;text-align:left}
@@ -35,9 +34,9 @@
   h2{font-weight:300;font-size:clamp(22px,3vw,30px);margin:6px 0 4px}
   .ofrenda-eco{font-style:italic;font-weight:300;color:#bdbdbd;margin:0 0 18px;min-height:1.6em}
   .volver{font:inherit;font-size:13px;color:var(--dim);background:none;border:0;margin-top:14px;padding:10px;cursor:pointer;display:block;margin-inline:auto}
-  .boton,#entrar{font:inherit;font-size:17px;letter-spacing:.04em;color:#0a0a0a;background:#ececec;border:0;border-radius:999px;padding:14px 34px;min-height:52px;cursor:pointer}
-  .boton:disabled,#entrar:disabled{background:#2a2a2a;color:#8a8a8a;cursor:default}
-  .boton:focus-visible,.volver:focus-visible,#entrar:focus-visible,#ofrenda:focus-visible,.orbe input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+  .boton,#entrar{font:inherit;font-size:16px;letter-spacing:.04em;color:#0d0a08;background:#ebe4d6;border:0;border-radius:999px;padding:14px 34px;min-height:52px;cursor:pointer}
+  .boton:disabled,#entrar:disabled{background:rgba(235,228,214,.12);color:rgba(235,228,214,.45);cursor:default}
+  .boton:focus-visible,.volver:focus-visible,#entrar:focus-visible,#ofrenda:focus-visible,.orbe input:focus-visible{outline:2px solid var(--lima);outline-offset:3px}
   #diag{position:fixed;left:12px;top:12px;z-index:50;max-width:min(620px,calc(100vw - 24px));background:rgba(5,5,5,.94);border:1px solid #444;padding:12px 14px;white-space:pre-wrap;font-size:13px;display:none}
   #diag .ok{color:#9fd18b}#diag .no{color:#ff6d7f}
   #diag button{margin-top:8px;font:inherit;background:#222;color:#eee;border:1px solid #555;padding:6px 12px}
@@ -49,7 +48,7 @@
   var lines = [], box, debug = /[?&]diag/.test(location.search);
   function show(force) {
     if (!box) { box = document.createElement('div'); box.id = 'diag'; document.body.appendChild(box); }
-    box.innerHTML = 'diagnóstico\n' + lines.join('\n') + '\n<button onclick="this.parentNode.style.display=\'none\'">ocultar</button>';
+    box.innerHTML = 'diagnostics\n' + lines.join('\n') + '\n<button onclick="this.parentNode.style.display=\'none\'">hide</button>';
     if (force || debug) box.style.display = 'block';
   }
   function add(ok, txt) { lines.push('<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓ ' : '✗ ') + '</span>' + txt); if (document.body) show(!ok); }
@@ -69,11 +68,11 @@
 <canvas id="lluvia" aria-hidden="true"></canvas>
 <main id="intro">
   <div class="membrana">
-    <h1>El reencantamiento</h1>
-    <p class="rito">El rito de los símbolos para dejar en la web el reencantamiento de un cosmos que merece invocar la sabiduría.</p>
-    <p class="pregunta">¿Puede la web ser un espíritu de la naturaleza?</p>
-    <p class="nota">Ponte el visor. La ofrenda y los colores se eligen dentro de la experiencia.</p>
-    <button id="entrar" class="boton" type="button" disabled>cargando…</button>
+    <h1>Re-enchantment Codex</h1>
+    <p class="rito">A language of symbols for re-enchanting the internet and reconnecting with the wisdom of the cosmos.</p>
+    <p class="pregunta">Could the internet be a spirit of nature?</p>
+    <p class="nota">Put on the headset. You will choose your offering and colours inside the experience.</p>
+    <button id="entrar" class="boton" type="button" disabled>loading…</button>
   </div>
 </main>
 <script>
@@ -89,11 +88,11 @@
   resize(); addEventListener('resize', resize);
   function frame() {
     if (document.getElementById('intro').style.display === 'none') return;
-    cx.fillStyle = 'rgba(5,5,5,0.05)'; cx.fillRect(0, 0, W, H);
+    cx.fillStyle = 'rgba(13,10,8,0.06)'; cx.fillRect(0, 0, W, H);
     cx.font = '500 ' + size + 'px "Red Hat Mono", monospace'; cx.textAlign = 'center';
     cols.forEach(function (c) {
       var prev = Math.floor(c.y / size); c.y += c.v; var i = Math.floor(c.y / size); if (i === prev) return;   // un dígito nuevo solo al avanzar una fila
-      cx.fillStyle = 'rgba(255,255,255,' + c.tone + ')';
+      cx.fillStyle = 'rgba(235,228,214,' + (c.tone * .45) + ')';   // códex tenue
       cx.fillText(bits[(c.off + i) % bits.length], c.x, c.y);   // de arriba hacia abajo se lee la frase
       if (c.y > H + size * 20 && Math.random() > 0.9) { c.y = -size * 4; c.off = (Math.random() * bits.length) | 0; }
     });
@@ -102,6 +101,6 @@
   frame();
 })();
 </script>
-<script type="module" src="./tejido.js" onerror="__diag(false,'No se pudo cargar tejido.js (¿está junto a index.html?)')"></script>
+<script type="module" src="./tejido.js" onerror="__diag(false,'Could not load tejido.js (is it next to index.html?)')"></script>
 </body>
 </html>
