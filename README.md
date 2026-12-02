@@ -53,3 +53,12 @@ La paleta y los telares lanzados (hasta 5); la ofrenda se guarda, pero no vuelve
 - **Red (A):** el relieve es un panel de LED; la red se expande en manchas y hebras de los cuatro colores.
 - **Paleta:** hueso `#ebe4d6`, lima `#cdef45` (solo lo interactivo), agua `#2fc6b4`, tierra `#f39a24`, viento `#7d8cff`, fuego `#ff5c82`.
 - **Textos:** todos en inglés, en el objeto `TX` al inicio de `src/app.js` (y en `index.html` para la portada).
+
+## Refinamiento · tres ofrendas (diciembre 2026)
+- **Inicio:** se escriben tres ofrendas (tres campos en una píldora vertical) y luego los cuatro colores. No hay visor mientras se escribe, y el puntero lima aparece solo sobre lo que se puede tocar.
+- **Sin primer signo:** después de los colores comienza directamente la invocación.
+- **Invocación:** cada elemento avanza en línea recta hacia quien lo invoca, gana luz y un halo suave al acercarse, y tiene su propio hilo vertical del suelo hacia lo alto. Ya no hay anillo punteado en el suelo.
+- **Visor:** sigue la cabeza en horizontal y en vertical. Muestra «THE THREE OFFERINGS» durante la invocación y la esfera, y solo el grado de giro en el telar.
+- **Telar:** cada hilera es una banda de tela tejida en un shader (urdimbre y trama que se cruzan, flotados de color, fibras, grosor variable). Su dibujo sale de los bits de su ofrenda, con la regla del signo. El signo es más luminoso y de trazo más fino.
+- **Firmamento:** montañas con puntos más finos y numerosos; la estrella está en lo alto, sobre el lugar donde cayó el telar.
+- **Reconocimiento:** cada hebra pertenece a una ofrenda. Al señalarla se ilumina y aparece su ficha («travelling to the servers of this experience»). Al encontrar las tres aparece «Back to the beginning».
