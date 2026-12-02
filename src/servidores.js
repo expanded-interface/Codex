@@ -7,15 +7,20 @@ import { LAND } from './landmask.js';
 const V = THREE.Vector3, TAU = Math.PI * 2, D2R = Math.PI / 180;
 const ORIGIN = [37.98, 23.73];          // punto de lanzamiento: Atenas
 const ROLL = 137 * D2R;                 // el mundo gira alrededor de Atenas: ni el norte arriba ni el sur abajo
-const NODES = [   // lat, lon, nombre, ofrenda que viaja hasta ahí
-  [50.1, 8.7, 'FRANKFURT', 0], [53.3, -6.3, 'DUBLIN', 1], [1.35, 103.8, 'SINGAPORE', 2], [-23.5, -46.6, 'SÃO PAULO', 0],
-  [35.7, 139.7, 'TOKYO', 1], [38.9, -77.4, 'VIRGINIA', 2], [-33.9, 151.2, 'SYDNEY', 0], [-26.2, 28.0, 'JOHANNESBURG', 1],
-  [19.1, 72.9, 'MUMBAI', 2], [-33.45, -70.66, 'SANTIAGO', 0], [25.2, 55.3, 'DUBAI', 2], [59.3, 18.1, 'STOCKHOLM', 1]];
+// Los 12 países con más centros de datos (Cloudscene 2025, citado en el AI Index 2026 de Stanford HAI; Brasil y México: 150–200 c/u).
+// lat, lon (su principal polo de centros de datos), país, ofrenda que llega ahí, centros de datos
+const NODES = [
+  [39.04, -77.49, 'UNITED STATES', 0, 5427], [50.11, 8.68, 'GERMANY', 1, 529], [51.51, -0.13, 'UNITED KINGDOM', 2, 523],
+  [31.23, 121.47, 'CHINA', 1, 449], [43.65, -79.38, 'CANADA', 1, 337], [48.86, 2.35, 'FRANCE', 0, 322],
+  [-33.87, 151.21, 'AUSTRALIA', 0, 314], [52.37, 4.9, 'NETHERLANDS', 2, 298], [55.76, 37.62, 'RUSSIA', 0, 251],
+  [35.68, 139.69, 'JAPAN', 2, 222], [-23.55, -46.63, 'BRAZIL', 1, 175], [20.59, -100.39, 'MEXICO', 2, 175]];
+const NODE_W = NODES.map((n) => 0.75 + 0.55 * Math.log(n[4] / 150) / Math.log(5427 / 150));   // tamaño del anillo según cuántos centros tiene
 const DOM = [[0, 1], [1, 3], [2, 0]];   // cada ofrenda tiñe con dos de los cuatro colores (igual que su hilera)
 const AISLE_X = 1.35, RACK_D = 1.0, RACK_W = 0.6, RACK_H = 2.15, RACK_STEP = 0.66, Z0 = -15.3, Z1 = 9.6;
-const DISC_R0 = 600, DISC_R1 = 12, DROP = 3.2, GLOBE_R = 2.3, GLOBE_C = new V(0, 1.55, -6.6);
+const DISC_R0 = 600, DISC_R1 = 12, DROP = 3.2, GLOBE_R = 2.3, GLOBE_C = new V(0, 1.45, -4.6);
 // tiempos de la secuencia (s)
-const T_RACKS = 0.8, T_WRITE0 = 2.2, T_WRITE1 = 8.5, T_RISE0 = 9.5, T_RISE1 = 17, T_THR0 = 15, T_THR1 = 19.5, T_MORPH0 = 19.5, T_MORPH1 = 25.5;
+// soltar 0–2.4 · emergen 0.4–5.7 · escritura 2.2–8.5 · umbral 9–12 · descenso 12–19.5 · globo 19.5–25.5 · traspaso 25.5–31 · reposo
+const T_WRITE0 = 2.2, T_WRITE1 = 8.5, T_UMB0 = 9, T_RISE0 = 12, T_RISE1 = 19.5, T_THR0 = 17, T_THR1 = 21, T_MORPH0 = 19.5, T_MORPH1 = 25.5, T_TR0 = 25.5, T_TR1 = 31;
 
 const ll2v = (lat, lon) => { const a = lat * D2R, o = lon * D2R; return new V(Math.cos(a) * Math.sin(o), Math.sin(a), Math.cos(a) * Math.cos(o)); };
 // Atenas al frente (+Z, mirando a quien está de pie), luego el giro: Rz(ROLL)·Rx(lat0)·Ry(−lon0)
@@ -28,7 +33,7 @@ function disc(s) { const n = s.clone().normalize(), c = Math.acos(THREE.MathUtil
 const sstep = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 export function instalarServidores(P, D) {
-  const { THREAD, HUESO, LIMA, FONT, OFF_EL, TX, RITO, G, GlyphCloud, shared, toBits, loomPoint, LOOM_R, sonar } = D;
+  const { THREAD, HUESO, LIMA, FONT, OFF_EL, TX, RITO, G, GlyphCloud, shared, toBits, loomPoint, LOOM_R, sonar, ROW_LAT } = D;
   const bone = () => new THREE.Color(HUESO);
 
   /* ---------- signo dentro de una esfera → píxeles ---------- */
@@ -87,30 +92,24 @@ export function instalarServidores(P, D) {
   P.hideOrb = function () { this.orb.visible = false; for (let i = 0; i < 100; i++) this.pixels.siz[i] = 0; this.pixels.dirty = true; this.pixels.flush(); };
 
   /* ---------- indicadores para agarrar el telar ---------- */
-  P.buildGrabCue = function () {
-    this.grabCue = new GlyphCloud(5, { fogK: 0 }); for (let i = 0; i < 5; i++) this.grabCue.push(0, 0, 0, G.RING, new THREE.Color(LIMA), 0, 1);
+  P.buildGrabCue = function () {   // sin texto: anillos lima concéntricos que laten donde se agarra, y uno en la punta del mando
+    this.grabCue = new GlyphCloud(12, { fogK: 0 }); for (let i = 0; i < 12; i++) this.grabCue.push(0, 0, 0, G.RING, new THREE.Color(LIMA), 0, 1);
     this.grabCue.obj.renderOrder = 9; this.add(this.grabCue.obj);
-    const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d');
-    x.font = `500 40px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = LIMA; x.fillText('HOLD TRIGGER', 256, 48);
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    this.grabTags = [0, 1].map(() => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthTest: false })); s.scale.set(0.13, 0.024, 1); s.renderOrder = 12; s.visible = false; this.add(s); return s; });
-    this.grabCueOp = 0;
+    this.grabTags = []; this.grabCueOp = 0;
   };
   P.updateGrabCue = function (dt, h) {
     const on = this.act === 3 && this.phase === 'listo' && this.actT > 1.5;
     this.grabCueOp += ((on ? 1 : 0) - this.grabCueOp) * Math.min(1, dt * 4);
-    const op = this.grabCueOp, C = this.grabCue, pulse = 0.5 + 0.5 * Math.sin(this.t * 3.2), lime = new THREE.Color(LIMA);
-    for (let i = 0; i < 5; i++) C.siz[i] = 0;
+    const op = this.grabCueOp, C = this.grabCue, lime = new THREE.Color(LIMA);
+    for (let i = 0; i < 12; i++) C.siz[i] = 0;
+    C.obj.visible = op > 0.01;
     if (op > 0.01) {
       const y = this.relYaw();   // tres asas en la esfera del telar, frente a la vista
-      [-0.3, 0, 0.3].forEach((d, i) => { const w = this.loom.localToWorld(loomPoint(y + d, 0, LOOM_R * 0.97));
-        C.set(i, w.x, w.y, w.z, G.RING, lime, (0.26 + 0.07 * Math.sin(this.t * 3.2 + i)) * op, op); });
-      this.tracked().slice(0, 2).forEach((c, i) => {   // un anillo en la punta de cada mando y la indicación del gatillo
-        const p = this.rayPoint(c, 0.07, new V()); C.set(3 + i, p.x, p.y, p.z, G.RING, lime, (0.04 + 0.012 * pulse) * op, op);
-        const tg = this.grabTags[i]; tg.position.copy(p).add(new V(0, 0.055, 0)); tg.material.opacity = op * 0.9; tg.visible = true;
-      });
+      [[-0.28, 0.06], [0, -0.05], [0.28, 0.08]].forEach(([d, lat], i) => { const w = this.loom.localToWorld(loomPoint(y + d, lat, LOOM_R * 0.97));
+        [0.22, 0.4, 0.6].forEach((s, k) => { const ph = (this.t * 0.8 + k / 3) % 1;   // ondas que se abren hacia afuera
+          C.set(i * 3 + k, w.x, w.y, w.z, G.RING, lime, s * (0.75 + 0.5 * ph) * op, [1, .55, .25][k] * (1 - ph * 0.6) * op); }); });
+      this.tracked().slice(0, 2).forEach((c, i) => { const p = this.rayPoint(c, 0.07, new V()); C.set(9 + i, p.x, p.y, p.z, G.RING, lime, (0.04 + 0.012 * Math.sin(this.t * 3.2)) * op, op); });
     }
-    for (const tg of this.grabTags) if (op < 0.01 || !this.tracked().length) tg.visible = false;
     C.dirty = true; C.flush();
   };
 
@@ -212,7 +211,69 @@ export function instalarServidores(P, D) {
       const s = o === 1 ? 1 : -1, z = [-1.95, -3.3, -5.25][o]; m.position.set(s * (AISLE_X - 0.02), 1.5, z); m.rotation.y = -s * Math.PI / 2;
       m.userData = { c, tex, o, d: Math.abs(z + 3.6) }; m.renderOrder = 6; W.add(m); return m;
     });
-    this.buildMap();
+    this.buildMap(); this.buildRise(); this.buildVoid(); this.buildStreams();
+  };
+  /* ---------- los racks suben del suelo, del más cercano al más lejano ---------- */
+  P.buildRise = function () {
+    const racks = this.racks, rackOf = (x, z) => { if (Math.abs(x) < AISLE_X - 0.02) return -1; const side = x < 0 ? -1 : 1; let best = -1, bd = 1e9;
+      racks.forEach(([sd, rz], i) => { if (sd !== side) return; const d = Math.abs(rz - z); if (d < bd) { bd = d; best = i; } }); return best; };
+    const L = this.rackLines.geometry.attributes.position, E = this.leds.geometry.attributes.position;
+    this.rise = { L0: Float32Array.from(L.array), E0: Float32Array.from(E.array), lr: new Int16Array(L.count), er: new Int16Array(E.count), done: false, m: new THREE.Matrix4(),
+      delay: racks.map(([, z]) => Math.abs(z + 3.6) * 0.28) };
+    for (let i = 0; i < L.count; i++) this.rise.lr[i] = this.rise.L0[i * 3 + 1] < 0.01 ? -1 : rackOf(this.rise.L0[i * 3], this.rise.L0[i * 3 + 2]);
+    for (let i = 0; i < E.count; i++) this.rise.er[i] = rackOf(this.rise.E0[i * 3], this.rise.E0[i * 3 + 2]);
+  };
+  P.updateRise = function (t) {
+    const R = this.rise; if (R.done && t > 6) return;
+    const L = this.rackLines.geometry.attributes.position, E = this.leds.geometry.attributes.position, sink = RACK_H + 0.05;
+    const k = this.racks.map((_, i) => sstep(0.4 + R.delay[i], 2.4 + R.delay[i], t));
+    this.racks.forEach(([sd, z], i) => { R.m.makeTranslation(sd * (AISLE_X + RACK_D / 2), -(1 - k[i]) * sink, z); this.rackBody.setMatrixAt(i, R.m); });
+    this.rackBody.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < L.count; i++) { const r = R.lr[i]; let y = R.L0[i * 3 + 1]; if (r >= 0) y = Math.max(0, y - (1 - k[r]) * sink); L.setY(i, y); }
+    for (let i = 0; i < E.count; i++) { const r = R.er[i]; let y = R.E0[i * 3 + 1]; if (r >= 0) { y -= (1 - k[r]) * sink; if (y < 0.02) y = -50; } E.setY(i, y); }
+    L.needsUpdate = true; E.needsUpdate = true; R.done = t > 6;
+  };
+  /* ---------- umbral: el suelo se suelta y se abre una luz abajo ---------- */
+  P.buildVoid = function () {
+    const N = 3200, g = new THREE.BufferGeometry(), pos = new Float32Array(N * 3), col = new Float32Array(N * 3), seed = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) { const a = Math.random() * TAU, d = 0.4 + Math.pow(Math.random(), 0.6) * 9; seed.set([Math.cos(a) * d, Math.sin(a) * d, Math.random(), 0.3 + Math.random() * 0.4], i * 4); }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    this.voidPts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.018, map: this.dotTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.voidPts.frustumCulled = false; this.voidPts.visible = false; this.voidSeed = seed; this.stage.add(this.voidPts);
+    this.voidLight = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.htex, color: new THREE.Color('#aab8c8'), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.voidLight.visible = false; this.stage.add(this.voidLight);
+  };
+  P.updateVoid = function (S, t) {
+    const k = sstep(T_UMB0, T_UMB0 + 1.2, t) * (1 - sstep(T_RISE0 + 1, T_RISE0 + 4, t));
+    this.voidPts.visible = this.voidLight.visible = k > 0.003; if (!this.voidPts.visible) return;
+    const P_ = this.voidPts.geometry.attributes.position, C = this.voidPts.geometry.attributes.color, sd = this.voidSeed, u = Math.max(0, t - T_UMB0), O = S.O;
+    for (let i = 0; i < P_.count; i++) { const x = sd[i * 4], z = sd[i * 4 + 1], d = Math.hypot(x, z), lift = d < 4 ? Math.pow(sd[i * 4 + 2], 3) * u * 0.35 * (4 - d) / 4 : 0;
+      P_.setXYZ(i, O.x + x, O.y + lift, O.z + z); const c = sd[i * 4 + 3] * k * (lift > 0.05 ? 1.25 : 1); C.setXYZ(i, c * .9, c * .87, c * .8); }
+    P_.needsUpdate = true; C.needsUpdate = true;
+    const fw = new V(-Math.sin(S.yaw), 0, -Math.cos(S.yaw)); this.voidLight.position.set(O.x, O.y - 2.6, O.z).addScaledVector(fw, 3.2);
+    this.voidLight.scale.setScalar(9 + u * 0.6); this.voidLight.material.opacity = 0.45 * k;
+  };
+  /* ---------- traspaso: corrientes de color desde cada banda del telar hasta sus países ---------- */
+  P.buildStreams = function () {
+    const N = NODES.length * 60, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.streams = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.03, map: this.dotTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.streams.frustumCulled = false; this.streams.visible = false; this.streamJit = Float32Array.from({ length: N * 4 }, () => Math.random()); this.add(this.streams);
+  };
+  P.updateStreams = function (t, sw) {
+    const k = sstep(T_TR0, T_TR0 + 1, t) * (1 - sstep(T_TR1 - 1, T_TR1 + 2, t));
+    this.streams.visible = k > 0.003; if (!this.streams.visible) return;
+    const P_ = this.streams.geometry.attributes.position, C = this.streams.geometry.attributes.color, J = this.streamJit, R = LOOM_R * this.loom.scale.x * 0.75;
+    const a = new V(), b = new V(), m = new V(), q = new V(); this.mapG.updateMatrixWorld();
+    NODES.forEach(([, , , o], j) => {
+      a.copy(sw).add(new V(0, Math.sin(ROW_LAT[o]) * R, 0)); b.copy(GLOBE_C).addScaledVector(this.nodeDirs[j], GLOBE_R * 1.01); this.mapG.localToWorld(b);
+      m.copy(a).lerp(b, 0.5); m.y += 0.7 - o * 0.2;
+      for (let n = 0; n < 60; n++) { const i = j * 60 + n, u = (t * 0.3 + n / 60 + J[i * 4] * 0.05) % 1, w = 1 - u, sp = Math.sin(Math.PI * u) * 0.14;
+        q.set(0, 0, 0).addScaledVector(a, w * w).addScaledVector(m, 2 * w * u).addScaledVector(b, u * u).add(new V((J[i * 4 + 1] - .5) * sp, (J[i * 4 + 2] - .5) * sp, (J[i * 4 + 3] - .5) * sp));
+        P_.setXYZ(i, q.x, q.y, q.z); const c = THREAD[DOM[o][n % 2]], g = k * (0.35 + 0.6 * Math.sin(Math.PI * u)); C.setXYZ(i, c.r * g, c.g * g, c.b * g); }
+    });
+    P_.needsUpdate = true; C.needsUpdate = true;
   };
   P.refreshLeds = function () {   // los bits de las ofrendas de este rito
     const A = this.leds.geometry.attributes.aB, per = 54;
@@ -241,9 +302,10 @@ export function instalarServidores(P, D) {
 
   /* ---------- el mundo: disco centrado en Atenas → globo ---------- */
   P.buildMap = function () {
-    const raw = atob(LAND.b64), land = (la, lo) => { const r = la - LAND.lat0, k = r * LAND.nlon + lo; return r >= 0 && r < LAND.nlat && (raw.charCodeAt(k >> 3) >> (7 - (k & 7))) & 1; };
-    const S = [], Dd = [], C = [], K = [], Tt = [], O = [], Gg = [], b = bone();
-    const add = (s, c, k, t = 0, o = -1) => { const [x, z, g] = disc(s); S.push(s.x, s.y, s.z); Dd.push(x, z); C.push(c.r, c.g, c.b); K.push(k); Tt.push(t); O.push(o); Gg.push(g); };
+    // land(fila, lon): la fila ya es índice de la grilla (antes se restaba lat0 dos veces y la tierra quedaba 58° más al sur)
+    const raw = atob(LAND.b64), land = (la, lo) => { const r = la, k = r * LAND.nlon + lo; return r >= 0 && r < LAND.nlat && (raw.charCodeAt(k >> 3) >> (7 - (k & 7))) & 1; };
+    const S = [], Dd = [], C = [], K = [], Tt = [], O = [], Gg = [], Ww = [], b = bone();
+    const add = (s, c, k, t = 0, o = -1, w = 1) => { const [x, z, g] = disc(s); S.push(s.x, s.y, s.z); Dd.push(x, z); C.push(c.r, c.g, c.b); K.push(k); Tt.push(t); O.push(o); Gg.push(g); Ww.push(w); };
     for (let r = 0; r < LAND.nlat; r++) for (let lo = 0; lo < LAND.nlon; lo++) {
       const lat = LAND.lat0 + r + 0.5, lon = -180 + lo + 0.5, L = land(r, lo);
       if (L) add(geo(lat, lon), b.clone().multiplyScalar(0.85), 1);
@@ -264,19 +326,23 @@ export function instalarServidores(P, D) {
         p.normalize().multiplyScalar(1 + (0.035 * om + 0.01) * Math.sin(Math.PI * t));
         add(p, col, 2, t, o);
       }
-      add(s1, col, 3, 1, o); this.nodeDirs.push(s1);
+      add(s1, col, 3, 1, o, NODE_W[j]); this.nodeDirs.push(s1);
     });
     add(ath.clone(), new THREE.Color(LIMA), 4, 0);
     const g = new THREE.BufferGeometry(), f = (a, k) => new THREE.BufferAttribute(Float32Array.from(a), k);
     g.setAttribute('position', f(S, 3)); g.setAttribute('aS', f(S, 3)); g.setAttribute('aD', f(Dd, 2)); g.setAttribute('aC', f(C, 3));
-    g.setAttribute('aK', f(K, 1)); g.setAttribute('aT', f(Tt, 1)); g.setAttribute('aO', f(O, 1)); g.setAttribute('aG', f(Gg, 1));
+    g.setAttribute('aK', f(K, 1)); g.setAttribute('aT', f(Tt, 1)); g.setAttribute('aO', f(O, 1)); g.setAttribute('aG', f(Gg, 1)); g.setAttribute('aW', f(Ww, 1));
     this.mapData = { S, K, O, n: K.length };
     this.mapMat = new THREE.ShaderMaterial({
       uniforms: { uTime: shared.uTime, uViewH: shared.uViewH, uDiscR: { value: DISC_R0 }, uDiscY: { value: 0 }, uGlobeR: { value: GLOBE_R }, uGlobeC: { value: GLOBE_C.clone() },
-        uM: { value: 0 }, uOp: { value: 0 }, uLand: { value: 0 }, uThr: { value: 0 }, uFocus: { value: -1 }, uSize: { value: 0.05 } },
+        uM: { value: 0 }, uOp: { value: 0 }, uLand: { value: 0 }, uThr: { value: 0 }, uFocus: { value: -1 }, uSize: { value: 0.05 },
+        uTr: { value: 0 }, uSite: { value: this.nodeDirs.map((d) => d.clone()) }, uSW: { value: NODE_W.slice() },
+        uC1: { value: NODES.map((n) => THREAD[DOM[n[3]][0]]) }, uC2: { value: NODES.map((n) => THREAD[DOM[n[3]][1]]) } },
       transparent: true, depthWrite: false,
-      vertexShader: `attribute vec3 aS, aC; attribute vec2 aD; attribute float aK, aT, aO, aG;
-        uniform float uTime, uViewH, uDiscR, uDiscY, uGlobeR, uM, uOp, uLand, uThr, uFocus, uSize; uniform vec3 uGlobeC;
+      vertexShader: `attribute vec3 aS, aC; attribute vec2 aD; attribute float aK, aT, aO, aG, aW;
+        uniform float uTime, uViewH, uDiscR, uDiscY, uGlobeR, uM, uOp, uLand, uThr, uFocus, uSize, uTr; uniform vec3 uGlobeC;
+        uniform vec3 uSite[${NODES.length}], uC1[${NODES.length}], uC2[${NODES.length}]; uniform float uSW[${NODES.length}];
+        float nz(vec3 p){ return sin(p.x*5.1+sin(p.y*3.7)*2.)*cos(p.y*4.3+p.z*2.9)*.5+sin(p.z*6.3+p.x*2.2)*.5; }
         varying vec3 vC; varying float vA, vK;
         void main(){
           float m=clamp(uM*1.7-aG*.7,0.,1.); m=m*m*(3.-2.*m);                                  // el disco se cierra desde Atenas hacia el antípoda
@@ -289,11 +355,17 @@ export function instalarServidores(P, D) {
           if(aK<.5){ a=.14*uLand; sz=.7; }
           else if(aK<1.5){ a=.78*uLand*mix(1.,.55+.45*face,m); }
           else if(aK<2.5){ a=step(aT,uThr)*(.5+1.1*pow(fract(aT*3.-uTime*.22+aO*.31),8.)); sz=1.15; }
-          else if(aK<3.5){ a=step(.99,uThr); sz=4.2; }
+          else if(aK<3.5){ a=step(.99,uThr); sz=4.2*aW*(1.+uTr*(.25+.25*sin(uTime*2.4+aO*2.)));  }   // anillo del país: tamaño según sus centros de datos
           else if(aK<4.5){ a=uLand; sz=5.5; vis=1.; }
           else { a=.22*uLand; sz=.6; }
           float f=uFocus<0.?1.:(abs(aO-uFocus)<.5?1.75:(aK>1.5&&aK<3.5?.28:.8));            // la ofrenda señalada se ilumina
-          vC=aC*f; vA=a*vis*uOp; vK=aK;
+          vec3 c=aC;
+          if(aK<1.5 && uTr>0.){   // el color del telar se posa en cada país y se expande de forma orgánica
+            vec3 n=normalize(aS); float best=0.; vec3 bc=c;
+            for(int j=0;j<${NODES.length};j++){ float d=acos(clamp(dot(n,uSite[j]),-1.,1.))+.2*nz(n*2.+float(j));
+              float w=exp(-pow(d/max(.01,.6*uSW[j]*uTr),2.)*1.5); if(w>best){ best=w; bc=mix(uC1[j],uC2[j],nz(n*3.+float(j))*.5+.5); } }
+            float w=smoothstep(.12,.6,best); c=mix(c,bc*(aK<.5?1.4:1.25),w); if(aK<.5) a=mix(a,.4*uLand,w); }
+          vC=c*f; vA=a*vis*uOp; vK=aK;
           gl_PointSize=vA<.003?0.:clamp(uSize*sz*projectionMatrix[1][1]*uViewH*.5/max(-mv.z,.05),1.,22.); }`,
       fragmentShader: `varying vec3 vC; varying float vA, vK;
         void main(){ float r=length(gl_PointCoord-.5); if(r>.5) discard; float a;
@@ -333,46 +405,55 @@ export function instalarServidores(P, D) {
   P.suspendedWorld = function (out) { return this.stage.localToWorld(out.copy(this.loom.position)); };
   P.updateServers = function (dt, h) {
     const S = this.srv; S.t += dt; const t = S.t;
-    // 1 · la esfera sube y queda suspendida frente a quien la lanzó
+    const fw = new V(-Math.sin(S.yaw), 0, -Math.cos(S.yaw)), rt = new V(Math.cos(S.yaw), 0, -Math.sin(S.yaw));
+    // 1 · soltar: la esfera sale de la mano, sube y queda suspendida, girando
     const u = Math.min(1, t / 2.4), s = u * u * (3 - 2 * u), a = 1 - s, [P0, P1, P2, P3] = S.P;
-    const lift = sstep(T_MORPH0, T_MORPH1, t), tgt = P3.clone().add(new V(-Math.sin(S.yaw), 0, -Math.cos(S.yaw)).multiplyScalar(-0.9 * lift)).add(new V(0, 0.6 * lift, 0));
+    const m = sstep(T_MORPH0, T_MORPH1, t);
     if (u < 1) this.loom.position.set(0, 0, 0).addScaledVector(P0, a * a * a).addScaledVector(P1, 3 * a * a * s).addScaledVector(P2, 3 * a * s * s).addScaledVector(P3, s * s * s);
-    else this.loom.position.lerp(tgt.add(new V(0, 0.05 * Math.sin(t * 0.9), 0)), 1 - Math.exp(-dt * 1.5));
-    this.loom.scale.setScalar(THREE.MathUtils.lerp(S.s0, 0.11, s) * (1 - 0.25 * lift));
+    else this.loom.position.lerp(P3.clone().add(new V(0, 0.05 * Math.sin(t * 0.9), 0)), 1 - Math.exp(-dt * 1.5));
+    if (m > 0) {   // vista aérea: la esfera tejida se aparta arriba a la izquierda para que se vean las dos esferas
+      const hl = this.stage.worldToLocal(h.clone()), air = hl.addScaledVector(fw, 2.1).addScaledVector(rt, -1.6).add(new V(0, 0.75, 0));
+      this.loom.position.lerp(air, m);
+    }
+    this.loom.scale.setScalar(THREE.MathUtils.lerp(S.s0, 0.11, s) * (1 - 0.2 * m));
     this.loom.quaternion.copy(S.q0).slerp(this.qId || (this.qId = new THREE.Quaternion()), s); this.loom.rotateY(t * 0.25);
     const sw = this.suspendedWorld(new V());
     const H = this.suspHalo; H.visible = true; H.position.copy(sw); H.scale.setScalar(1.6 + 0.1 * Math.sin(t * 1.3)); H.material.opacity = Math.min(0.5, t / 3) * (0.8 + 0.2 * Math.sin(t * 1.7));
-    // hilo de luz hacia la mano (o hacia el pecho si la mano no se ve)
+    // hilo de luz hacia la mano (se suelta al formarse el globo)
     const hand = S.hand && S.hand.visible !== false && this.tracked().includes(S.hand) ? S.hand.getWorldPosition(new V()) : h.clone().add(new V(0, -0.45, 0));
-    setCurve(this.handThread, sw, hand, 0.25 + 0.1 * Math.sin(t)); this.handThread.material.uniforms.uOp.value = Math.min(1, t / 1.5);
-    this.handThread.material.uniforms.uDir.value = -1;
-    // el paisaje de montañas se retira; aparece el pasillo
-    const su = this.sea.material.uniforms; su.uOp.value = Math.max(0, su.uOp.value - dt / 2.5); if (su.uOp.value <= 0) this.sea.visible = false;
-    const rIn = sstep(T_RACKS, T_RACKS + 2, t), e = sstep(T_RISE0, T_RISE1, t), rOut = 1 - sstep(0.55, 0.9, e);
-    const rOp = rIn * rOut; this.rackBody.material.opacity = rOp * 0.94; this.rackLines.material.opacity = rOp * 0.55; this.leds.material.uniforms.uOp.value = rOp;
+    setCurve(this.handThread, sw, hand, 0.25 + 0.1 * Math.sin(t)); this.handThread.material.uniforms.uOp.value = Math.min(1, t / 1.5) * (1 - m);
+    this.handThread.material.uniforms.uDir.value = -1; this.handThread.visible = m < 0.99;
+    this.sea.visible = false;
+    // 2 · emergen: los racks suben del suelo · 3 · escritura: los hilos bajan y las luces escriben los bits
+    this.updateRise(t);
+    const e = sstep(T_RISE0, T_RISE1, t), rIn = sstep(0.2, 0.8, t), rUmb = 1 - 0.6 * sstep(T_UMB0, T_RISE0, t), rOut = 1 - sstep(0.4, 0.85, e);
+    const rOp = rIn * rUmb * rOut; this.rackBody.material.opacity = rOp * 0.94; this.rackLines.material.opacity = rOp * 0.55; this.leds.material.uniforms.uOp.value = rOp;
     const wr = THREE.MathUtils.lerp(0, 30, sstep(T_WRITE0, T_WRITE1, t)); this.leds.material.uniforms.uWrite.value = wr; this.rackThreads.material.uniforms.uWrite.value = wr;
-    this.rackThreads.material.uniforms.uOp.value = rOp * (1 - sstep(0.2, 0.5, e));
-    for (const m of this.rackTags) m.material.opacity = rOp * sstep(m.userData.d + 0.5, m.userData.d + 2, wr);
-    // los hilos parten de la esfera hacia los racks
+    this.rackThreads.material.uniforms.uOp.value = rOp * (1 - sstep(T_UMB0, T_RISE0, t));
+    for (const tg of this.rackTags) tg.material.opacity = rOp * sstep(tg.userData.d + 0.5, tg.userData.d + 2, wr);
     const sl = this.srvW.worldToLocal(sw.clone()), TP = this.rackThreads.geometry.attributes.position;
     for (let j = 0; j < this.rackThreadN; j++) TP.setXYZ(j * 2, sl.x, sl.y, sl.z); TP.needsUpdate = true;
-    // 2 · la vista se eleva: el mundo desciende y se encoge alrededor de quien mira; el pasillo queda en Atenas
+    // 4 · umbral: el suelo se suelta, luz abajo y una línea breve
+    this.updateVoid(S, t);
+    if (t > T_UMB0 && S.stage === 'pasillo') { S.stage = 'umbral'; this.showLow(TX.fall, 4, 0.6); this.setHud(); }
+    // 5 · descenso: quien mira no se mueve; el mundo baja y se encoge, con viñeta de confort
     const k = Math.exp(Math.log(DISC_R1 / DISC_R0) * e);
     this.srvW.scale.setScalar(k); this.srvW.position.y = S.O.y - DROP * e; this.srvW.visible = rOp > 0.003;
+    this.vigOp = 0.6 * sstep(T_RISE0 - 0.5, T_RISE0 + 1.5, t) * (1 - sstep(T_MORPH0, T_MORPH0 + 2.5, t));
     const mu = this.mapMat.uniforms; mu.uDiscR.value = DISC_R0 * k; mu.uDiscY.value = -DROP * e; mu.uOp.value = 1;
     mu.uLand.value = sstep(0.3, 0.85, e); mu.uThr.value = sstep(T_THR0, T_THR1, t);
-    // 3 · el disco se cierra en un globo; Atenas queda al frente
-    const m = sstep(T_MORPH0, T_MORPH1, t); mu.uM.value = m; mu.uSize.value = THREE.MathUtils.lerp(0.055, 0.03, m);
-    if (e > 0.02 && S.stage === 'pasillo') { S.stage = 'elevar'; this.setHud(); }
+    // 6 · el disco se cierra en un globo; Atenas al frente
+    mu.uM.value = m; mu.uSize.value = THREE.MathUtils.lerp(0.055, 0.03, m);
+    if (e > 0.02 && S.stage === 'umbral') { S.stage = 'elevar'; this.setHud(); }
     if (m > 0.02 && S.stage === 'elevar') { S.stage = 'mundo'; this.setHud(); }
-    // Atenas en coordenadas del mundo y el hilo que la une con la esfera
+    // 7 · traspaso: los colores del telar viajan a los países y se expanden
+    const tr = sstep(T_TR0 + 0.8, T_TR1 - 0.5, t); mu.uTr.value = tr; this.updateStreams(t, sw);
     const ma = Math.min(1, m * 1.7), mm = ma * ma * (3 - 2 * ma), athL = new V(0, -DROP * e, 0).lerp(GLOBE_C.clone().add(new V(0, 0, GLOBE_R)), mm);
     const ath = this.mapG.localToWorld(athL);
-    if (mu.uLand.value > 0.05) { setCurve(this.athensThread, sw, ath, -0.2 * (1 - mm)); this.athensThread.material.uniforms.uOp.value = mu.uLand.value; }
-    this.updateNodeTags(m, h);
-    if (t > T_MORPH1 && this.phase === 'servidores') {   // reposo: la red está en el mundo; se pueden encontrar las ofrendas
+    if (mu.uLand.value > 0.05) { setCurve(this.athensThread, sw, ath, -0.2 * (1 - mm)); this.athensThread.material.uniforms.uOp.value = mu.uLand.value * (1 - sstep(T_TR0, T_TR0 + 2, t)); }
+    for (const tg of this.nodeTags) tg.visible = false;   // sin etiquetas sobre el planeta
+    if (t > T_TR1 && this.phase === 'servidores') {   // reposo: se pueden señalar las hebras para encontrar las ofrendas
       this.phase = 'reposo'; this.landT = this.t; this.landPos = this.loom.position.clone(); this.buildRecSrc(); this.setHud(); sonar('aterrizaje');
-      this.showLow(TX.travels(RITO.ofrenda), 7, 1);
     }
   };
   P.updateNodeTags = function (m, h) {
@@ -399,5 +480,8 @@ export function instalarServidores(P, D) {
     if (this.suspHalo) { this.suspHalo.visible = false; this.suspHalo.material.opacity = 0; }
     this.nodeTags?.forEach((s) => { s.visible = false; s.material.opacity = 0; });
     this.hideOrb?.(); this.grabCueOp = 0;
+    if (this.mapMat) this.mapMat.uniforms.uTr.value = 0;
+    if (this.voidPts) { this.voidPts.visible = false; this.voidLight.visible = false; } if (this.streams) this.streams.visible = false; this.vigOp = 0;
+    if (this.rise) { this.rise.done = false; this.updateRise(0); this.srvW.scale.setScalar(1); }
   };
 }
