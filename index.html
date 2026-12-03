@@ -51,7 +51,8 @@
     box.innerHTML = 'diagnostics\n' + lines.join('\n') + '\n<button onclick="this.parentNode.style.display=\'none\'">hide</button>';
     if (force || debug) box.style.display = 'block';
   }
-  function add(ok, txt) { lines.push('<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓ ' : '✗ ') + '</span>' + txt); if (document.body) show(!ok); }
+  // el diagnóstico nunca se muestra a quien visita: queda en la consola, y en pantalla solo con ?diag en la dirección
+  function add(ok, txt) { lines.push('<span class="' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓ ' : '✗ ') + '</span>' + txt); (ok ? console.log : console.warn)('[diag] ' + txt); if (document.body && debug) show(false); }
   window.__diag = add;
   document.addEventListener('DOMContentLoaded', function () {
     if (location.protocol === 'file:') add(false, 'Abriste el archivo directamente (file://). Hay que servir la carpeta por https o localhost.');

@@ -83,3 +83,17 @@ La paleta y los telares lanzados (hasta 5); la ofrenda se guarda, pero no vuelve
 - **Países:** los nodos son los 12 países con más centros de datos (Cloudscene 2025, citado en el AI Index 2026 de Stanford HAI): Estados Unidos, Alemania, Reino Unido, China, Canadá, Francia, Australia, Países Bajos, Rusia, Japón, Brasil y México. El anillo de cada país crece con su número de centros. Sin etiquetas sobre el planeta; al señalar una hebra, la ficha nombra los países de esa ofrenda.
 - **Corrección:** la tierra del globo estaba desplazada 58° al sur (se restaba la latitud inicial dos veces) y faltaba el hemisferio norte sobre ~22°N.
 - Respaldo de la versión anterior en `_respaldo_2026-12-02/`.
+
+## Iteración 3 (2 de diciembre de 2026, noche)
+- **Entrada:** la ventana de diagnóstico ya no aparece (solo con `?diag`). El error venía de `unbounded`, que XR Blocks pide y el Quest rechaza en VR; ahora se piden solo `local-floor`, `bounded-floor` y `hand-tracking`.
+- **Intenciones:** el contenido de la cápsula queda centrado. El visor ya no muestra ofrendas ni colores.
+- **Guías:** una instrucción fija abajo, siempre con la misma forma, y una flecha punteada fina hacia el objeto. Cada una dura al menos 3.5 s. Textos en inglés.
+- **Vibración:** pulso sutil al apuntar a un elemento, al aparecer el telar, al agarrarlo, al lanzarlo y al apuntar a una ofrenda (`gamepad.hapticActuators[0].pulse`).
+- **Telar:** cada hilera lleva su número e intención. Se dibuja dentro de un círculo y el signo se ve como una sola grilla de 10×10 píxeles; se puede tejer o borrar y volver a dibujar. Vuelve el indicador de giro de 360° (anillo a la cintura y grados en la guía).
+- **Final del tejido:** hold it → wait and watch it (el telar es una quimera: lóbulos que respiran, bandas que derivan, filamentos) → throw it (se lanza con el gatillo).
+- **Servidores:** monolitos de urdimbre en un anillo frente a quien mira; la esfera flota sobre su centro; suben del suelo y el códex corre por sus hilos.
+- **Descenso:** el anillo se hunde bajo la esfera y el telar se desenrolla y vierte hacia el mundo.
+- **Mundo (opción B):** tierra iluminada con atmósfera, red de arcos y micelio entre los 12 países; el telar orbita por encima de la Tierra, nunca al lado. Las ofrendas viajan de país en país; al apuntar a una con el gatillo, se arrastra para girar el mundo sin alterar su ruta.
+- **Códex:** siempre presente, ~10 % más visible; al agarrar el telar queda tenue.
+- **Sonido:** `src/ambiente.js`, traducción a Web Audio de `01_GeneralAmbient_ mejorada.rb`.
+- Respaldo de esta etapa anterior en `_respaldo_2026-12-02b/`.
