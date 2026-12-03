@@ -1,7 +1,7 @@
 // EL REENCANTAMIENTO — ambiente generativo "Living Cosmos · Organic Ritual Ambient · LATAM"
 // Traducción a Web Audio de «01_GeneralAmbient_ mejorada.rb» (Sonic Pi). El navegador no ejecuta Sonic Pi,
 // así que cada live_loop es aquí un bucle que agenda notas por adelantado; las mismas notas, tiempos y capas.
-// Suena de forma generativa (nunca se repite igual) y no pesa nada: no hay archivos de audio.
+// Desde la iteración 4 el fondo es el archivo 01_Ambient_Codex.wav en loop; lo generativo queda solo como respaldo.
 
 const BPM = 72, B = 60 / BPM;                       // use_bpm 72: un pulso = 0.833 s
 const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -11,7 +11,7 @@ const cut = (c) => 440 * Math.pow(2, (c - 69) / 12);  // cutoff de Sonic Pi (en 
 const rr = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[(Math.random() * a.length) | 0];
 
-let ctx = null, master = null, verb = null, started = false;
+let ctx = null, master = null, verb = null, started = false, tone = null;
 const loops = [];
 
 function impulse(sec, decay) {   // reverb: ruido con caída exponencial
@@ -107,7 +107,7 @@ function defineLoops() {
     S.tom(t + B, 0.12, 0.55); if (Math.random() < .5) S.tom(t + 2 * B, 0.08, 0.6); if (Math.random() < 1 / 3) S.sonajas(t + 2 * B, 0.025);
     return 3;
   });
-  L((t) => { const n = 70, lado = pick([-1, 1]); let tt = t; for (let i = 0; i < n; i++) { const u = i / n, dens = Math.sin(u * Math.PI); S.tick(tt, rr(1.5, 3.5), 0.06 * dens + 0.005, lado * (-0.8 + 1.6 * u)); tt += rr(0.03, 0.08) * B; } return (tt - t) / B + rr(16, 28); }, rr(16, 28));   // 08 palo de lluvia
+  L((t) => { const n = 28, lado = pick([-1, 1]); let tt = t; for (let i = 0; i < n; i++) { const u = i / n, dens = Math.sin(u * Math.PI); S.tick(tt, rr(1.5, 3.5), 0.06 * dens + 0.005, lado * (-0.8 + 1.6 * u)); tt += rr(0.03, 0.08) * B; } return (tt - t) / B + rr(16, 28); }, rr(16, 28));   // 08 palo de lluvia
   L((t) => { const f = pick([[['G4', 1.5], ['Bb4', 0.75], ['C5', 3]], [['Eb5', 1], ['C5', 1], ['Bb4', 0.75], ['G4', 3]], [['C5', 2], ['Bb4', 0.5], ['G4', 0.5], ['F4', 3]], [['G4', 0.75], ['C5', 0.75], ['Eb5', 2.5], ['C5', 3]]]);
     S.prophet(t, f, { amp: 0.18, send: 0.55 }); return f.reduce((s, [, d]) => s + d, 0) + rr(14, 24); }, rr(14, 24));   // 09 voz / flauta
   L((t) => { S.dsaw(t, 'G2', { attack: 0.8 * B, sustain: 3 * B, release: 2.5 * B, amp: 0.16, pan: 0.5, send: 0.6, slide: 0.8 }); S.dsaw(t + 4.5 * B, 'C3', { attack: 0.6 * B, sustain: 2 * B, release: 3 * B, amp: 0.14, pan: 0.5, send: 0.6, slide: 0.6 }); return rr(40, 60); }, rr(40, 60));   // 10 cuerno
@@ -120,20 +120,62 @@ function tick(ahead = 1.5) {   // agenda con ~1.5 s de anticipación
   for (const l of loops) while (l.next < horizon) { const beats = l.fn(Math.max(l.next, ctx.currentTime + 0.02)); l.next += Math.max(0.25, beats) * B; }
 }
 
+/* ---------- fondo principal: archivo en loop con fundido suave ---------- */
+// 01_Ambient_Codex.wav (11 min). Se descarga una sola vez al cargar la página y se guarda como blob;
+// dos reproductores se turnan: unos segundos antes del final entra el otro desde el comienzo y se cruzan con
+// un fundido de igual potencia, así el final nunca corta y el inicio (que trae su propia entrada) no deja un hueco.
+// El archivo se reproduce por streaming (no se decodifica entero a memoria: serían ~250 MB a 48 kHz).
+export const AMBIENT_URL = 'https://raw.githubusercontent.com/expanded-interface/files-codex/main/01_Ambient_Codex.wav';
+const XF = 8, START_AT = 1.2, FILE_GAIN = 3.2;   // fundido (s), dónde retoma el inicio (s), el archivo viene muy bajo (pico −18 dBFS)
+let fileUrl = null, fileReq = null, fileOn = false;
+function precargarAmbiente(url = AMBIENT_URL) {   // arranca la descarga apenas carga la página, sin esperar el clic
+  if (!fileReq) fileReq = fetch(url, { mode: 'cors' }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+    .then((b) => (fileUrl = URL.createObjectURL(b))).catch((e) => { console.warn('ambiente: no se pudo descargar el audio, uso el sintetizado', e); return null; });
+  return fileReq;
+}
+if (typeof window !== 'undefined') precargarAmbiente();
+function loopArchivo(url) {
+  const voces = [0, 1].map(() => { const el = new Audio(); el.src = url; el.preload = 'auto'; el.loop = false;
+    const g = ctx.createGain(); g.gain.value = 0; ctx.createMediaElementSource(el).connect(g); g.connect(master); return { el, g }; });
+  const fileBus = ctx.createGain(); fileBus.gain.value = FILE_GAIN; master.disconnect(); master.connect(fileBus); fileBus.connect(master._out);
+  const curva = (up) => Float32Array.from({ length: 64 }, (_, i) => { const u = i / 63; return up ? Math.sin(u * Math.PI / 2) : Math.cos(u * Math.PI / 2); });
+  let cur = 0, cruzando = false;
+  const entrar = (v, t0, dur) => { v.g.gain.cancelScheduledValues(t0); v.g.gain.setValueCurveAtTime(curva(true), t0 + 0.01, dur); };
+  const a = voces[0]; a.el.currentTime = 0; a.el.play().catch(() => {}); entrar(a, ctx.currentTime, 0.6);
+  setInterval(() => {
+    const v = voces[cur], d = v.el.duration; if (!isFinite(d) || cruzando) return;
+    if (d - v.el.currentTime <= XF || v.el.ended) {   // cruce: el que termina baja, el siguiente entra desde el comienzo
+      cruzando = true; const w = voces[1 - cur], t0 = ctx.currentTime, dur = Math.max(1, Math.min(XF, d - v.el.currentTime));
+      w.el.currentTime = START_AT; w.el.play().catch(() => {}); entrar(w, t0, dur);
+      const g0 = Math.max(0.0001, v.g.gain.value); v.g.gain.cancelScheduledValues(t0); v.g.gain.setValueCurveAtTime(curva(false).map((x) => x * g0), t0 + 0.01, dur);
+      setTimeout(() => { v.el.pause(); cur = 1 - cur; cruzando = false; }, (dur + 0.3) * 1000);
+    }
+  }, 250);
+}
+
 export function iniciarAmbiente(volume = 0.8) {   // llamar dentro de un gesto del usuario (clic en «entrar»)
   try {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-      ctx = new AC();
+      ctx = new AC({ latencyHint: 'playback' });   // búfer grande: el fondo no necesita latencia baja y así no se corta cuando la escena exige
       const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 3; comp.connect(ctx.destination);
-      master = ctx.createGain(); master.gain.value = volume * 0.7; master.connect(comp);
-      verb = ctx.createConvolver(); verb.buffer = impulse(4, 2.6); const vg = ctx.createGain(); vg.gain.value = 0.8; verb.connect(vg); vg.connect(master);
-      noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      drumBus = lp(cut(82)); const dv = ctx.createGain(); dv.gain.value = 1; drumBus.connect(dv); dv.connect(master);
+      tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 20000; tone.Q.value = 0.5; tone.connect(comp);   // para oscurecer el fondo hacia el cierre
+      master = ctx.createGain(); master.gain.value = volume * 0.7; master.connect(tone); master._out = tone;
     }
     if (ctx.state === 'suspended') ctx.resume();
-    if (!started) { started = true; defineLoops(); setInterval(tick, 200); tick(); }
+    if (started) return; started = true;
+    const conArchivo = (url) => { if (url) { fileOn = true; loopArchivo(url); } else sintetizado(); };
+    if (fileUrl) conArchivo(fileUrl); else precargarAmbiente().then(conArchivo);
   } catch (e) { console.warn('ambiente: sin sonido', e); }
+}
+function sintetizado() {   // respaldo si el archivo no llega: el ambiente generativo, más liviano
+  verb = ctx.createConvolver(); verb.buffer = impulse(2, 2.6); const vg = ctx.createGain(); vg.gain.value = 0.8; verb.connect(vg); vg.connect(master);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  drumBus = lp(cut(82)); const dv = ctx.createGain(); dv.gain.value = 1; drumBus.connect(dv); dv.connect(master);
+  defineLoops(); setInterval(tick, 200); tick();
+}
+export function filtroAmbiente(hz = 20000, sec = 20) {   // el cierre adelgaza el fondo hacia lo grave, sin cortarlo
+  if (tone) { tone.frequency.cancelScheduledValues(ctx.currentTime); tone.frequency.setValueAtTime(tone.frequency.value, ctx.currentTime); tone.frequency.exponentialRampToValueAtTime(hz, ctx.currentTime + sec); }
 }
 export function volumenAmbiente(v) { if (master) master.gain.setTargetAtTime(v * 0.7, ctx.currentTime, 0.5); }
 

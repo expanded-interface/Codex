@@ -9,13 +9,13 @@ const ORIGIN = [37.98, 23.73];          // punto de lanzamiento: Atenas
 const ROLL = 137 * D2R;                 // el mundo gira alrededor de Atenas: ni el norte arriba ni el sur abajo
 // Los 12 países con más centros de datos (Cloudscene 2025, citado en el AI Index 2026 de Stanford HAI; Brasil y México: 150–200 c/u).
 // lat, lon (su principal polo de centros de datos), país, ofrenda que llega ahí, centros de datos
-const NODES = [
+export const NODES = [
   [39.04, -77.49, 'UNITED STATES', 0, 5427], [50.11, 8.68, 'GERMANY', 1, 529], [51.51, -0.13, 'UNITED KINGDOM', 2, 523],
   [31.23, 121.47, 'CHINA', 1, 449], [43.65, -79.38, 'CANADA', 1, 337], [48.86, 2.35, 'FRANCE', 0, 322],
   [-33.87, 151.21, 'AUSTRALIA', 0, 314], [52.37, 4.9, 'NETHERLANDS', 2, 298], [55.76, 37.62, 'RUSSIA', 0, 251],
   [35.68, 139.69, 'JAPAN', 2, 222], [-23.55, -46.63, 'BRAZIL', 1, 175], [20.59, -100.39, 'MEXICO', 2, 175]];
 const NODE_W = NODES.map((n) => 0.75 + 0.55 * Math.log(n[4] / 150) / Math.log(5427 / 150));   // tamaño del anillo según cuántos centros tiene
-const DOM = [[0, 1], [1, 3], [2, 0]];   // cada ofrenda tiñe con dos de los cuatro colores (igual que su hilera)
+export const DOM = [[0, 1], [1, 3], [2, 0]];   // cada ofrenda tiñe con dos de los cuatro colores (igual que su hilera)
 // composición: los servidores forman un anillo abierto frente a quien mira; la esfera flota sobre su centro.
 // Al descender, el anillo se hunde bajo la esfera; debajo aparece el mundo y la esfera queda orbitando encima de él.
 const CDIST = 9, RING_R = 6, N_MONO = 11, SPH_H = 5.2;            // centro del anillo (m al frente), radio, monolitos, altura de la esfera

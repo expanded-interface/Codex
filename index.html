@@ -14,11 +14,16 @@
   #lluvia{position:fixed;inset:0;width:100%;height:100%;z-index:0}
   #intro{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;overflow:auto}
   .membrana{position:relative;width:min(560px,100%);padding:clamp(56px,8vw,96px) clamp(48px,7vw,88px);text-align:center;   /* cápsula de vidrio (dirección C) */
-    background:linear-gradient(180deg,rgba(30,26,22,.80),rgba(14,11,9,.86));border-radius:280px;
-    box-shadow:0 0 0 1px var(--line),0 0 0 2px rgba(242,181,200,.16),0 0 0 3px rgba(191,227,230,.14),0 0 80px rgba(0,0,0,.8);backdrop-filter:blur(10px)}
+    background:linear-gradient(180deg,rgba(58,52,46,.42),rgba(26,22,19,.55) 45%,rgba(14,12,10,.68));border-radius:280px;   /* vidrio líquido */
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(191,227,230,.10),inset 0 24px 48px -30px rgba(255,255,255,.22),
+      0 0 0 1px rgba(235,228,214,.30),0 0 0 2px rgba(242,181,200,.12),0 0 0 3px rgba(191,227,230,.10),0 30px 90px rgba(0,0,0,.75);
+    backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}
+  .membrana:has(h1.logo){padding-top:calc(clamp(56px,8vw,96px) + 40px)}   /* aire sobre la imagen: la cápsula se cierra en curva arriba */
+  h1.logo{margin:0 auto 26px;max-width:420px}
+  h1.logo img{display:block;width:100%;height:auto}
   h1{font-weight:300;font-size:clamp(28px,4.2vw,40px);line-height:1.1;margin:0 0 18px;letter-spacing:.01em}
   .rito{font-style:italic;font-weight:300;color:var(--dim);margin:0 auto 22px;max-width:56ch}
-  .pregunta{font-style:italic;font-weight:300;color:var(--ink);margin:0 0 14px}
+  .pregunta{font-style:italic;font-weight:300;color:var(--ink);margin:0 0 30px}
   label.lab{display:block;text-align:left;font-size:12px;color:var(--dim);margin:0 auto 4px;max-width:560px}
   #ofrenda{width:100%;max-width:560px;font:inherit;font-size:16px;color:#fff;background:transparent;border:0;border-bottom:1px solid rgba(236,236,236,.45);
     padding:8px 2px;outline:none;text-align:left}
@@ -69,10 +74,9 @@
 <canvas id="lluvia" aria-hidden="true"></canvas>
 <main id="intro">
   <div class="membrana">
-    <h1>Re-enchantment Codex</h1>
-    <p class="rito">A language of symbols for re-enchanting the internet and reconnecting with the wisdom of the cosmos.</p>
+    <h1 class="logo"><img src="https://raw.githubusercontent.com/expanded-interface/files-codex/main/Intro.png" alt="Re-enchantment Codex" width="1972" height="1296" decoding="async" fetchpriority="high"></h1>
+    <p class="rito">A language of symbols for re-enchanting the internet with the wisdom of the cosmos.</p>
     <p class="pregunta">Could the internet be a spirit of nature?</p>
-    <p class="nota">Put on the headset. You will choose your offering and colours inside the experience.</p>
     <button id="entrar" class="boton" type="button" disabled>loading…</button>
   </div>
 </main>

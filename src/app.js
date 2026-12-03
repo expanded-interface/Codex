@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import * as xb from 'xrblocks';
 import { instalarServidores } from './servidores.js';
+import { instalarRaiz } from './raiz.js';   // cierre «Arraigo»: plantar el telar
 import { iniciarAmbiente } from './ambiente.js';   // fondo sonoro generativo (traducción de «01_GeneralAmbient_ mejorada.rb»)
 
 /* ------------------------------------------------------------------ */
@@ -41,11 +42,12 @@ const HUESO = '#e6dfd2', LIMA = '#cfe08a';     // texto y visor · único acento
 // ---------------- textos de la interfaz (inglés; ver documento de textos) ----------------
 const TX = {
   title: 'Re-enchantment Codex',
-  offeringsHint: 'leave three offerings \u00b7 they become the three rows of your loom',
+  offeringsHint: 'leave three offerings',
   offeringN: (i) => `OFFERING ${ROMAN[i]}`,
   cont: 'Continue', invokeBtn: 'Invoke the elements', backOfferings: 'back to your offerings',
   travelling: 'travelling to the servers of this experience', backBegin: 'Back to the beginning',
-  rite: 'A language of symbols for re-enchanting the internet and reconnecting with the wisdom of the cosmos.',
+  rite: 'A language of symbols for re-enchanting the internet with the wisdom of the cosmos.',
+  riteLines: ['A language of symbols for re-enchanting', 'the internet with the wisdom of the cosmos.'],
   question: 'Could the internet be a spirit of nature?',
   offeringLabel: 'YOUR OFFERING',
   offeringEmpty: 'What would you offer?',
@@ -95,6 +97,7 @@ const V = THREE.Vector3;
 const wrapPI = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (t) => t * t * (3 - 2 * t);
 const clamp = THREE.MathUtils.clamp;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const toBits = (s) => Array.from(new TextEncoder().encode(s)).map((b) => b.toString(2).padStart(8, '0')).join('');
 const FRASE_BITS = toBits(FRASE);
 
@@ -487,6 +490,29 @@ function threadColor(f, out) {   // mezcla orgánica entre los cuatro colores
   return out.copy(THREAD[i]).lerp(THREAD[(i + 1) % 4], u);
 }
 
+/* ---------------- vidrio líquido: translúcido, con brillo arriba, borde de luz y una leve iridiscencia ---------------- */
+function glass(x, x0, y0, w, h, r, { tint = 1 } = {}) {
+  const path = (o = 0) => { x.beginPath(); x.roundRect(x0 + o, y0 + o, w - 2 * o, h - 2 * o, Math.max(1, r - o)); };
+  const g = x.createLinearGradient(0, y0, 0, y0 + h); g.addColorStop(0, `rgba(58,52,46,${.50 * tint})`); g.addColorStop(.45, `rgba(26,22,19,${.62 * tint})`); g.addColorStop(1, `rgba(14,12,10,${.74 * tint})`);
+  path(); x.fillStyle = g; x.fill();
+  const sh = x.createLinearGradient(0, y0, 0, y0 + Math.min(h, 2 * r) * .55); sh.addColorStop(0, 'rgba(255,255,255,.16)'); sh.addColorStop(1, 'rgba(255,255,255,0)');   // brillo superior
+  x.save(); path(); x.clip(); x.fillStyle = sh; x.fillRect(x0, y0, w, Math.min(h, 2 * r) * .55);
+  const bl = x.createLinearGradient(0, y0 + h * .7, 0, y0 + h); bl.addColorStop(0, 'rgba(191,227,230,0)'); bl.addColorStop(1, 'rgba(191,227,230,.07)'); x.fillStyle = bl; x.fillRect(x0, y0 + h * .7, w, h * .3); x.restore();   // luz que rebota abajo
+  const rim = x.createLinearGradient(x0, y0, x0 + w, y0 + h); rim.addColorStop(0, 'rgba(255,255,255,.55)'); rim.addColorStop(.35, 'rgba(242,181,200,.22)'); rim.addColorStop(.6, 'rgba(191,227,230,.22)'); rim.addColorStop(1, 'rgba(255,255,255,.32)');
+  path(); x.strokeStyle = rim; x.lineWidth = 1.8; x.stroke();
+  path(3); x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 1.2; x.stroke();   // segundo borde interior, apenas
+}
+/* ---------------- imagen de la portada (Intro.png), también dentro del visor ---------------- */
+const INTRO_URL = 'https://raw.githubusercontent.com/expanded-interface/files-codex/main/Intro.png';
+let introImage = null, introWait = [];
+function introImg(onReady) {   // con crossOrigin: si no, el lienzo queda «manchado» y WebGL no lo puede usar como textura
+  if (introImage && introImage.complete && introImage.naturalWidth) return introImage;
+  if (onReady) introWait.push(onReady);
+  if (!introImage) { introImage = new Image(); introImage.crossOrigin = 'anonymous'; introImage.decoding = 'async';
+    introImage.onload = () => { const w = introWait; introWait = []; w.forEach((f) => f()); }; introImage.onerror = () => { introWait = []; }; introImage.src = INTRO_URL; }
+  return null;
+}
+if (typeof window !== 'undefined') introImg();   // se pide al cargar, para que ya esté al abrir la cápsula
 /* ---------------- sonido (opcional) ---------------- */
 const loops = {};
 function sonar(name, loop = false) {
@@ -876,12 +902,12 @@ class Tejido extends xb.Script {
       ses.addEventListener('visibilitychange', () => { if (ses.visibilityState === 'visible' && this.P.native) { this.syncNative(); this.endNative(); } }); };
     this.layoutPortal();
   }
-  portalOY() { return this.P.step === 1 ? 104 : 33; }   // centro del contenido (paso 1: 100–812, paso 2: 120–934) al centro de la cápsula (560)
+  portalOY() { return this.P.step === 1 ? 140 : 33; }   // paso 1: contenido 40–872, bajado ~60 px para dar aire sobre la imagen (los 40 px de la web, a la escala de la cápsula) · paso 2: 120–934 al centro
   layoutPortal() {
     const P = this.P, R = P.rects = [], K = P.kbRects = [];
     if (P.step === 1) {
-      for (let i = 0; i < 3; i++) R.push({ id: 'campo' + i, x: 120, y: 350 + i * 118, w: 560, h: 96, kind: 'field', i });
-      R.push({ id: 'continuar', x: 250, y: 748, w: 300, h: 64, kind: 'btn', label: TX.cont });
+      for (let i = 0; i < 3; i++) R.push({ id: 'campo' + i, x: 120, y: 410 + i * 118, w: 560, h: 96, kind: 'field', i });
+      R.push({ id: 'continuar', x: 250, y: 808, w: 300, h: 64, kind: 'btn', label: TX.cont });
       const filas = ['qwertyuiop', 'asdfghjklñ', ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '⌫'], ['á', 'é', 'í', 'ó', 'ú', '¿', '?', ' ', '✓']];
       filas.forEach((f, j) => { let i = 0; for (const ch of f) {
         const w = ch === ' ' ? 172 : 76, x = 60 + i * 92 + (ch === '✓' ? 96 : 0);
@@ -893,14 +919,8 @@ class Tejido extends xb.Script {
     }
     P.dirty = true;
   }
-  drawCapsule(x) {   // píldora vertical: lados rectos, semicírculos arriba y abajo, un trazo fino
-    x.clearRect(0, 0, 800, 1120);
-    const shape = (o = 0) => { x.beginPath(); x.roundRect(8 + o, 8 + o, 784 - 2 * o, 1104 - 2 * o, 392 - o); };
-    const g = x.createLinearGradient(0, 0, 0, 1120); g.addColorStop(0, 'rgba(24,20,17,.86)'); g.addColorStop(1, 'rgba(12,10,8,.9)');
-    shape(); x.fillStyle = g; x.fill();
-    ['rgba(242,181,200,.22)', 'rgba(191,227,230,.22)', 'rgba(233,228,184,.22)'].forEach((c, k) => {   // iridiscencia apenas, solo en el arco superior
-      x.beginPath(); x.arc(400, 400, 392 + k * 1.5, Math.PI * 1.2, Math.PI * 1.8); x.strokeStyle = c; x.lineWidth = 1.2; x.stroke(); });
-    shape(); x.strokeStyle = 'rgba(230,223,210,.42)'; x.lineWidth = 1.6; x.stroke();
+  drawCapsule(x) {   // píldora vertical de vidrio líquido
+    x.clearRect(0, 0, 800, 1120); glass(x, 8, 8, 784, 1104, 392);
   }
   drawPortal() {
     const P = this.P, x = this.portal.userData.c.getContext('2d'); P.dirty = false;
@@ -913,13 +933,12 @@ class Tejido extends xb.Script {
       for (const ch of t) { x.fillText(ch, xx, py); xx += x.measureText(ch).width + sz * sp; }
       x.textAlign = 'center'; };
     if (P.step === 1) {
-      '01101000'.split('').forEach((b, k) => {   // muestra bordada de la frase
-        const cx = 400 - 49 + k * 14, cy = 116; x.strokeStyle = b === '1' ? LIMA : 'rgba(230,223,210,.3)'; x.lineWidth = 1.6;
-        x.beginPath(); x.moveTo(cx - 4, cy - 4); x.lineTo(cx + 4, cy + 4); x.moveTo(cx + 4, cy - 4); x.lineTo(cx - 4, cy + 4); x.stroke(); });
-      x.fillStyle = HUESO; x.font = `300 38px ${FONT}`; x.fillText(TX.title, 400, 176);
-      const words = TX.question.split(' '); let l1 = '', l2 = ''; for (const w of words) ((l1 + ' ' + w).length < 24 && !l2 ? (l1 = (l1 + ' ' + w).trim()) : (l2 = (l2 + ' ' + w).trim()));
-      x.font = `italic 300 24px ${FONT}`; x.fillStyle = dim; x.fillText(l1, 400, 228); x.fillText(l2, 400, 260);
-      x.font = `400 14px ${FONT}`; x.fillStyle = 'rgba(230,223,210,.45)'; x.fillText(TX.offeringsHint, 400, 306);
+      const img = introImg(() => { this.P.dirty = true; });   // la misma imagen de la portada web
+      if (img) x.drawImage(img, 400 - 160, 40, 320, 320 * img.height / img.width);
+      else { x.fillStyle = HUESO; x.font = `300 38px ${FONT}`; x.fillText(TX.title, 400, 150); }
+      x.font = `italic 300 20px ${FONT}`; x.fillStyle = dim; TX.riteLines.forEach((l, k) => x.fillText(l, 400, 272 + k * 27));
+      x.font = `italic 300 24px ${FONT}`; x.fillStyle = HUESO; x.fillText(TX.question, 400, 338);
+      x.font = `400 14px ${FONT}`; x.fillStyle = 'rgba(230,223,210,.45)'; x.fillText(TX.offeringsHint, 400, 380);
       for (const f of P.rects.filter((r) => r.kind === 'field')) {
         const act = P.active === f.i, hov = P.hover === f.id, t = P.texts[f.i];
         track(`${TX.offeringN(f.i)}  \u00b7  ${t.length}/80`, 400, f.y + 12, 13, act ? LIMA : 'rgba(230,223,210,.45)', 'center');
@@ -930,7 +949,7 @@ class Tejido extends xb.Script {
         x.fillStyle = act ? 'rgba(207,224,138,.75)' : hov ? 'rgba(230,223,210,.6)' : 'rgba(230,223,210,.28)'; x.fillRect(f.x, f.y + 84, f.w, act ? 1.6 : 1.2);
       }
       x.font = `400 14px ${FONT}`; x.fillStyle = P.kbOpen ? 'rgba(207,224,138,.8)' : 'rgba(230,223,210,.4)';
-      x.fillText(P.kbOpen ? TX.typingNative : TX.tapToType, 400, 718);
+      x.fillText(P.kbOpen ? TX.typingNative : TX.tapToType, 400, 778);
     } else {
       RITO.ofrendas.forEach((o, i) => {
         x.font = `italic 300 20px ${FONT}`; x.fillStyle = dim; let oo = o; while (x.measureText(oo).width > 440) oo = oo.slice(0, -2) + '…';
@@ -945,7 +964,7 @@ class Tejido extends xb.Script {
         const off = b.id === 'continuar' && P.texts.some((t) => !t.trim());
         x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, b.h / 2);
         if (b.solid || (hov && !off) || fl) { x.fillStyle = off ? 'rgba(230,223,210,.12)' : (hov || fl) ? '#ffffff' : HUESO; x.fill(); x.fillStyle = '#0c0a08'; }
-        else { x.strokeStyle = off ? 'rgba(230,223,210,.22)' : 'rgba(230,223,210,.7)'; x.lineWidth = 1.6; x.stroke(); x.fillStyle = off ? 'rgba(230,223,210,.35)' : HUESO; }
+        else { glass(x, b.x, b.y, b.w, b.h, b.h / 2, { tint: off ? 0.5 : 1 }); x.fillStyle = off ? 'rgba(230,223,210,.35)' : HUESO; }
         x.font = `${b.solid ? 500 : 400} 24px ${FONT}`; x.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1);
       } else if (b.kind === 'link') {
         x.fillStyle = hov ? HUESO : 'rgba(230,223,210,.45)'; x.font = `400 16px ${FONT}`; x.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
@@ -1008,7 +1027,7 @@ class Tejido extends xb.Script {
   }
   updatePointers() {
     const xr = xb.core?.renderer?.xr, pres = !!xr?.isPresenting;
-    const mode = this.act === -1 ? 'portal' : (this.act === 1 || (this.act === 3 && this.phase === 'reposo')) ? 'free' : 'off';
+    const mode = this.act === -1 ? 'portal' : (this.act === 1 || (this.act === 3 && (this.phase === 'reposo' || (this.phase === 'raiz' && this.backBtn.visible)))) ? 'free' : 'off';
     for (let i = 0; i < 2; i++) {
       const R = this.rays[i], c = pres ? xr.getController(i) : null;
       if (!c || !c.visible || mode === 'off' || this.restarting) { R.line.visible = R.dot.visible = false; continue; }
@@ -1376,19 +1395,50 @@ class Tejido extends xb.Script {
       let hov = false; if (m.visible) for (const c of this.tracked()) if (this.signBtnHit(c) === i) hov = true;
       if (hov !== m.userData.hov) { this.drawSignBtn(m, hov); if (hov) this.pulse(0.15, 15); } });
   }
-  buildRowLabels() {   // sobre cada hilera, a qué intención pertenece
-    this.rowLabels = [0, 1, 2].map(() => { const c = document.createElement('canvas'); c.width = 1024; c.height = 96; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.19), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, opacity: 0 })); m.renderOrder = 6; m.visible = false; m.userData = { c, tex, txt: '' }; this.add(m); return m; });
+  buildRowLabels() {   // la ofrenda de cada hilera: etiqueta al dibujar (B) y cinta alrededor de su hilera cuando el signo cae al tejido (A)
+    const tex = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { c, t }; };
+    this.rowTags = [0, 1, 2].map(() => { const { c, t } = tex(1400, 220);   // B · sobre el círculo de dibujo, en una cápsula de vidrio
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62 * 220 / 1400), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false, opacity: 0 }));
+      m.renderOrder = 41; m.visible = false; m.userData = { c, t, txt: '' }; this.add(m); return m; });
+    this.rowTick = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 41 }, (_, k) => loomPoint((k - 20) * 0.004, 0, LOOM_R * 0.97))),
+      new THREE.LineBasicMaterial({ color: new THREE.Color(LIMA), transparent: true, opacity: 0, depthTest: false }));   // marca lima en la línea de la hilera activa
+    this.rowTick.renderOrder = 8; this.rowTick.visible = false; this.loom.add(this.rowTick);
+    this.rowRibbons = [0, 1, 2].map((r) => { const { c, t } = tex(2048, 112); t.wrapS = THREE.RepeatWrapping; t.repeat.x = -6;   // A · la ofrenda escrita a lo largo de su hilera, toda la vuelta
+      const lat = ROW_LAT[r] + 0.16, R = LOOM_R * 0.97, rr = Math.cos(lat) * R;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.2, 160, 1, true), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.BackSide, depthWrite: false, depthTest: false, opacity: 0 }));
+      m.position.y = Math.sin(lat) * R; m.renderOrder = 7; m.visible = false; m.userData = { c, t, txt: '' }; this.loom.add(m); return m; });
+  }
+  drawRowTag(m, r, txt) {
+    const x = m.userData.c.getContext('2d'); x.clearRect(0, 0, 1400, 220); x.textBaseline = 'middle'; x.textAlign = 'left';
+    x.font = `italic 300 84px ${FONT}`; let t = txt; while (t.length > 4 && x.measureText(t).width > 1040) t = t.slice(0, -2); if (t !== txt) t += '\u2026';
+    const w = x.measureText(t).width + 260, x0 = 700 - w / 2;
+    const g = x.createLinearGradient(0, 30, 0, 190); g.addColorStop(0, 'rgba(40,34,28,.62)'); g.addColorStop(1, 'rgba(14,11,9,.74)');
+    x.fillStyle = g; x.beginPath(); x.roundRect(x0, 30, w, 160, 80); x.fill(); x.strokeStyle = 'rgba(235,228,214,.32)'; x.lineWidth = 2; x.stroke();
+    x.strokeStyle = 'rgba(255,255,255,.10)'; x.beginPath(); x.roundRect(x0 + 6, 36, w - 12, 70, 60); x.stroke();   // brillo de vidrio arriba
+    x.fillStyle = LIMA; x.font = `500 40px ${FONT}`; x.fillText(ROMAN[r], x0 + 64, 112);
+    x.fillStyle = HUESO; x.font = `italic 300 84px ${FONT}`; x.fillText(t, x0 + 150, 108); m.userData.t.needsUpdate = true;
+  }
+  drawRowRibbon(m, r, txt) {
+    const x = m.userData.c.getContext('2d'); x.clearRect(0, 0, 2048, 112); x.textBaseline = 'middle'; let px = 0;
+    while (px < 2048) { x.fillStyle = LIMA; x.font = `500 40px ${FONT}`; x.fillText(ROMAN[r], px, 58); px += x.measureText(ROMAN[r] + '  ').width;
+      x.fillStyle = HUESO; x.font = `italic 300 56px ${FONT}`; x.fillText(txt, px, 58); px += x.measureText(txt).width + 70;
+      x.fillStyle = 'rgba(230,223,210,.45)'; x.fillText('\u00b7', px - 45, 58); }
+    m.userData.t.needsUpdate = true;
   }
   updateRowLabels(dt, h) {
-    const on = this.act === 2 && this.phase !== 'emerger' && this.loom.visible, y = this.relYaw();
-    this.rowLabels.forEach((m, r) => {
-      const txt = `${ROMAN[r]}  \u00b7  ${(RITO.ofrendas?.[r] || '').slice(0, 34)}`;
-      if (txt !== m.userData.txt) { const x = m.userData.c.getContext('2d'); x.clearRect(0, 0, 1024, 96); x.textAlign = 'center'; x.textBaseline = 'middle';
-        x.font = `italic 300 46px ${FONT}`; x.fillStyle = HUESO; x.shadowColor = 'rgba(0,0,0,.9)'; x.shadowBlur = 10; x.fillText(txt, 512, 50); m.userData.tex.needsUpdate = true; m.userData.txt = txt; }
-      const tgt = !on ? 0 : r === this.row ? 0.95 : r < this.row ? 0.55 : 0.35;
-      m.material.opacity += (tgt - m.material.opacity) * Math.min(1, dt * 3); m.visible = m.material.opacity > 0.01; if (!m.visible) return;
-      m.position.copy(this.loom.localToWorld(loomPoint(y - 0.5, ROW_LAT[r] + 0.17, LOOM_R * 0.93))); m.lookAt(h);   // a la izquierda del círculo, sobre el borde de su hilera
+    const in2 = this.act === 2 && this.phase !== 'emerger' && this.loom.visible, drawing = in2 && (this.phase === 'trazar' || this.phase === 'revisar') && this.drawF;
+    const ease = (m, tgt, k = 3) => { m.material.opacity += (tgt - m.material.opacity) * Math.min(1, dt * k); m.visible = m.material.opacity > 0.01; return m.visible; };
+    this.rowTags.forEach((m, r) => {   // B · solo la hilera que se va a dibujar, sobre el círculo
+      const txt = (RITO.ofrendas?.[r] || '').trim(); if (txt !== m.userData.txt) { this.drawRowTag(m, r, txt); m.userData.txt = txt; }
+      if (!ease(m, drawing && r === this.row ? 1 : 0, 4)) return;
+      m.position.copy(this.drawF.c).add(new V(0, this.DRAW_R + 0.1, 0)); m.lookAt(h.x, m.position.y, h.z);
+    });
+    const tk = this.rowTick; if (ease(tk, drawing ? 0.9 : 0, 4)) { const lat = ROW_LAT[Math.min(this.row, 2)] + (SUB - 1) / 2 * SUB_DLAT + 0.03, yaw = this.relYaw(), P_ = tk.geometry.attributes.position;
+      for (let k = 0; k < P_.count; k++) { const q = loomPoint(yaw + (k - 20) * 0.004, lat, LOOM_R * 0.97); P_.setXYZ(k, q.x, q.y, q.z); } P_.needsUpdate = true; }
+    this.rowRibbons.forEach((m, r) => {   // A · desde que el signo cae al tejido de su hilera, y para siempre en el telar
+      const txt = (RITO.ofrendas?.[r] || '').trim(); if (txt !== m.userData.txt) { this.drawRowRibbon(m, r, txt); m.userData.txt = txt; }
+      const fallen = r < this.row || (r === this.row && (this.phase === 'consagrar' || this.phase === 'girar')) || (this.act === 2 && this.rows.length > r && this.phase === 'listo');
+      ease(m, in2 && fallen ? (r === this.row ? 0.95 : 0.7) : 0, 1.5);
     });
   }
 
@@ -1407,74 +1457,58 @@ class Tejido extends xb.Script {
     for (const o of [this.gArrow, this.gHead]) { o.renderOrder = 39; o.frustumCulled = false; o.visible = false; this.add(o); }
     this.G_ = { key: null, want: null, t: 0, op: 0, yaw: null, sub: '' };
   }
-  guideSpec(key) {   // título, segunda línea, pasos (si es una secuencia) y objetivo de la flecha
-    const T3 = ['hold it', 'wait and watch it', 'throw it'];
+  guideSpec(key) {   // título, segunda línea y, si corresponde, objetivo de una flecha sutil
     return ({
-      write: { t: 'Write three intentions', s: 'point at a line and press the trigger', to: () => this.portalTarget(this.P.active === undefined ? 0 : 'campo' + this.P.active) },
-      colours: { t: 'Choose the four colours', s: 'press the trigger on each orb \u00b7 then invoke the elements', to: () => this.portalTarget('iniciar') },
       invoke: { t: 'Invoke the elements', s: 'point at one and press the trigger', to: () => this.nearestEntity() },
-      draw: { t: 'Draw a sign inside the circle', s: 'hold the trigger and draw with your hand', to: () => this.drawCircle?.visible ? this.drawCircle.position.clone().add(new V(0, this.DRAW_R, 0)) : null },
-      review: { t: 'Keep this sign or draw it again', s: 'weave \u2713  \u00b7  erase \u21ba', to: () => this.signBtns?.[1]?.position.clone() },
-      turn: { t: 'Turn around once', s: () => `${Math.round(clamp(Math.abs(this.swept) / TAU, 0, 1) * 360)}\u00b0 of 360\u00b0 \u00b7 the row is woven as you turn`, to: () => this.shuttleWorld() },
-      hold: { t: 'Hold it', s: 'point at a ring and press the trigger', steps: T3, i: 0, to: () => this.grabRingWorld() },
-      wait: { t: 'Wait and watch it', s: 'it is alive \u2014 let it change in your hand', steps: T3, i: 1, to: () => this.loom.getWorldPosition(new V()) },
-      throw: { t: 'Throw it', s: 'swing your arm and press the trigger to let it go', steps: T3, i: 2, to: () => this.loom.getWorldPosition(new V()) },
-      fall: { t: TX.fall, s: 'nothing to do \u2014 just watch', to: () => null },
-      point: { t: 'Point at your offering', s: 'hold the trigger on it and move your hand to turn the world', to: () => this.packetTarget?.() },
-      back: { t: 'Back to the beginning', s: 'point at it and press the trigger', to: () => this.backBtn.visible ? this.backBtn.position.clone() : null },
+      draw: { t: 'Draw a sign inside the circle', s: 'hold the trigger and draw with your hand' },
+      turn: { t: 'Turn around once', s: 'the row is woven as you turn', to: () => this.shuttleWorld() },
+      hold: { t: 'Hold it', s: 'point at a ring and press the trigger', to: () => this.grabRingWorld() },
+      wait: { t: 'Wait and watch it', s: 'it is alive \u2014 let it change in your hand' },
+      plant: { t: 'Plant it', s: 'lower your hand to the ground and let go' },
     })[key];
   }
-  guideKey() {   // qué instrucción corresponde ahora
+  guideKey() {   // qué instrucción corresponde ahora (las demás se aprenden solas)
     if (this.restarting) return null;
-    if (this.act === -1) return this.P.closing ? null : this.P.step === 1 ? 'write' : 'colours';
     if (this.act === 1) return this.actT > 4 && this.entities.some((e) => !e.got) ? 'invoke' : null;
-    if (this.act === 2) return ({ trazar: 'draw', revisar: 'review', girar: 'turn' })[this.phase] || null;
+    if (this.act === 2) return ({ trazar: 'draw', girar: 'turn' })[this.phase] || null;
     if (this.act === 3) {
       if (this.phase === 'listo') return this.actT > 1.5 ? 'hold' : null;
-      if (this.phase === 'agarrado') return this.throwReady ? 'throw' : 'wait';
-      if (this.phase === 'servidores' && this.srv?.stage === 'umbral') return 'fall';
-      if (this.phase === 'reposo') return this.backBtn.visible && this.backBtn.material.opacity > 0.5 ? 'back' : 'point';
+      if (this.phase === 'agarrado') return this.throwReady ? 'plant' : 'wait';
     }
     return null;
   }
   drawGuide(spec) {
     const c = this.guide.material.map.image, x = c.getContext('2d'); x.clearRect(0, 0, 1400, 300); x.textAlign = 'center'; x.textBaseline = 'middle';
-    const g = x.createLinearGradient(0, 0, 0, 300); g.addColorStop(0, 'rgba(10,8,6,0)'); g.addColorStop(.3, 'rgba(10,8,6,.66)'); g.addColorStop(1, 'rgba(10,8,6,.66)');
-    x.fillStyle = g; x.beginPath(); x.roundRect(230, 24, 940, 252, 126); x.fill();
-    let ty = 160;
-    if (spec.steps) { ty = 178; spec.steps.forEach((st, i) => { const cx = 700 + (i - (spec.steps.length - 1) / 2) * 170, cy = 72, on = i === spec.i, done = i < spec.i;
-      if (i < spec.steps.length - 1) { x.strokeStyle = 'rgba(230,223,210,.25)'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(cx + 16, cy); x.lineTo(cx + 154, cy); x.stroke(); }
-      x.beginPath(); x.arc(cx, cy, on ? 9 : 6, 0, TAU); x.fillStyle = on ? LIMA : done ? 'rgba(230,223,210,.7)' : 'rgba(230,223,210,.25)'; x.fill();
-      x.font = `500 18px ${FONT}`; x.fillStyle = on ? HUESO : 'rgba(230,223,210,.42)'; x.fillText(st.toUpperCase(), cx, cy + 32); }); }
-    x.font = `300 44px ${FONT}`; x.fillStyle = HUESO; x.fillText(spec.t, 700, ty - 18);
-    x.font = `italic 300 26px ${FONT}`; x.fillStyle = 'rgba(230,223,210,.66)'; x.fillText(this.G_.sub, 700, ty + 34);
+    const g = x.createRadialGradient(700, 150, 40, 700, 150, 520); g.addColorStop(0, 'rgba(10,8,6,.62)'); g.addColorStop(1, 'rgba(10,8,6,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 1400, 300);   // un velo suave, sin caja
+    x.font = `300 52px ${FONT}`; x.fillStyle = HUESO; x.fillText(spec.t, 700, 124);
+    x.font = `italic 300 28px ${FONT}`; x.fillStyle = 'rgba(230,223,210,.7)'; x.fillText(spec.s, 700, 190);
     this.guide.material.map.needsUpdate = true;
   }
-  updateGuide(dt, h) {
-    const G_ = this.G_, want = this.guideKey(); G_.t += dt;
-    if (want !== G_.key) { if (!G_.key || G_.t > 3.5 || !want) { G_.op -= dt * 3; if (G_.op <= 0 || !G_.key) { G_.key = want; G_.t = 0; G_.op = Math.max(0, G_.op); G_.sub = ''; } } }   // cada instrucción queda al menos 3.5 s
-    else G_.op = Math.min(1, G_.op + dt * 2.5);
-    const spec = G_.key && this.guideSpec(G_.key);
-    this.guide.visible = !!spec && G_.op > 0.01; this.gArrow.visible = this.gHead.visible = false;
-    if (!spec) return;
-    const sub = typeof spec.s === 'function' ? spec.s() : spec.s;
-    if (sub !== G_.sub || G_.drawn !== G_.key) { G_.sub = sub; G_.drawn = G_.key; this.drawGuide(spec); }
-    this.guide.material.opacity = G_.op;
-    // fija abajo: sigue el giro con retraso y la inclinación solo dentro de una franja cómoda
-    const q = xb.camera.getWorldQuaternion(this.q), e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-    G_.yaw = G_.yaw == null ? e.y : G_.yaw + wrapPI(e.y - G_.yaw) * Math.min(1, dt * 3);
-    const pitch = clamp(e.x, -0.8, 0.35) - 0.38, dq = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, G_.yaw, 0, 'YXZ'));
-    this.guide.position.copy(h).addScaledVector(this.tmp.set(0, 0, -1).applyQuaternion(dq), 1.35); this.guide.quaternion.copy(dq);
-    const tg = spec.to && spec.to(); if (!tg) return;
-    const a0 = this.guide.localToWorld(new V(0, 0.115, 0)), d = tg.clone().sub(a0), L = d.length(); if (L < 0.15) return;
-    const a1 = tg.clone().addScaledVector(d.normalize(), -Math.min(0.18, L * 0.1));
-    const mid = a0.clone().lerp(a1, 0.5).add(new V(0, 0.12 + L * 0.04, 0));
-    const P_ = this.gArrow.geometry.attributes.position;
+  updateGuide(dt, h) {   // texto al centro de la vista por 5 s, una sola vez por paso; flecha sutil mientras el paso siga activo
+    const G_ = this.G_, want = this.guideKey(); G_.seen = G_.seen || new Set();
+    if (want !== G_.key) { G_.key = want; G_.t = 0; G_.show = !!want && !G_.seen.has(want); if (G_.show) { G_.seen.add(want); this.drawGuide(this.guideSpec(want)); } }
+    G_.t += dt; const spec = G_.key && this.guideSpec(G_.key);
+    const op = G_.show ? sstep(0, 0.5, G_.t) * (1 - sstep(4.4, 5, G_.t)) : 0; G_.op = op;
+    this.guide.visible = op > 0.01; this.guide.material.opacity = op;
+    if (this.guide.visible) {   // al centro de la vista, siguiendo la cabeza con calma
+      const q = xb.camera.getWorldQuaternion(this.q), e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+      G_.yaw = G_.yaw == null || G_.t < dt * 1.5 ? e.y : G_.yaw + wrapPI(e.y - G_.yaw) * Math.min(1, dt * 2.5);
+      G_.pitch = G_.pitch == null || G_.t < dt * 1.5 ? e.x : G_.pitch + (e.x - G_.pitch) * Math.min(1, dt * 2.5);
+      const dq = new THREE.Quaternion().setFromEuler(new THREE.Euler(clamp(G_.pitch, -0.6, 0.5) + 0.06, G_.yaw, 0, 'YXZ'));
+      this.guide.position.copy(h).addScaledVector(this.tmp.set(0, 0, -1).applyQuaternion(dq), 1.5); this.guide.quaternion.copy(dq);
+    }
+    const tg = spec && spec.to && spec.to(); this.gArrow.visible = this.gHead.visible = false; if (!tg) return;
+    // flecha sutil: un arco corto que llega al objetivo desde el lado de quien mira; más tenue cuando el texto ya se fue
+    const d = tg.clone().sub(h), L = d.length(); if (L < 0.4) return; d.normalize();
+    const a1 = tg.clone().addScaledVector(d, -Math.min(0.2, L * 0.08)), a0 = h.clone().addScaledVector(d, Math.max(0.45, L - 1.1)).add(new V(0, -0.12, 0));
+    const mid = a0.clone().lerp(a1, 0.5).add(new V(0, 0.08, 0)), P_ = this.gArrow.geometry.attributes.position;
     for (let i = 0; i < 48; i++) { const t = i / 47, u = 1 - t; P_.setXYZ(i, u * u * a0.x + 2 * u * t * mid.x + t * t * a1.x, u * u * a0.y + 2 * u * t * mid.y + t * t * a1.y, u * u * a0.z + 2 * u * t * mid.z + t * t * a1.z); }
     P_.needsUpdate = true;
-    const back = new V(P_.getX(43), P_.getY(43), P_.getZ(43)), side = back.clone().sub(a1).cross(a1.clone().sub(h)).normalize().multiplyScalar(Math.max(0.025, a1.distanceTo(h) * 0.012));
+    const back = this.tmp.set(P_.getX(43), P_.getY(43), P_.getZ(43)).clone(), side = back.clone().sub(a1).cross(a1.clone().sub(h)).normalize().multiplyScalar(Math.max(0.02, a1.distanceTo(h) * 0.01));
     const HP = this.gHead.geometry.attributes.position; HP.setXYZ(0, back.x + side.x, back.y + side.y, back.z + side.z); HP.setXYZ(1, a1.x, a1.y, a1.z); HP.setXYZ(2, back.x - side.x, back.y - side.y, back.z - side.z); HP.needsUpdate = true;
-    this.gArrow.material.uniforms.uOp.value = G_.op * 0.9; this.gHead.material.opacity = G_.op * 0.75; this.gArrow.visible = this.gHead.visible = true;
+    const k = 0.28 + 0.22 * op + 0.08 * Math.sin(this.t * 2.2);
+    this.gArrow.material.uniforms.uOp.value = k; this.gHead.material.opacity = k * 0.8; this.gArrow.visible = this.gHead.visible = true;
   }
   portalTarget(id) {   // centro de un campo o botón de la cápsula, en el mundo
     const r = this.P.rects.find((q) => q.id === id); if (!r || !this.portal.visible) return null;
@@ -1500,6 +1534,7 @@ class Tejido extends xb.Script {
     else { this.veil.material.opacity = Math.max(0, 1 - R.t / 1.4); if (R.t > 1.4) this.restarting = null; }
   }
   resetAll() {
+    if (this.G_) { this.G_.seen = new Set(); this.G_.key = null; }   // las guías vuelven a aparecer para la próxima persona
     this.grab = null; this.flight = null; this.strokeOn = null; this.pull = null; this.weaveHand = null;
     this.row = 0; this.phase = 'trazar'; this.rows = []; this.recovered = 0; this.toLoomAt = 0; this.emergeEnd = 0; this.restartHint = false;
     this.firstSign = null; this.landPos = null; this.hand = { dy: 0, rf: 1, tw: 0 };
@@ -1539,9 +1574,11 @@ class Tejido extends xb.Script {
     const mk = (cw, ch, w, h) => { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 })); m.renderOrder = 12; m.visible = false; m.userData = { c, tex }; this.add(m); return m; };
     this.recLabel = mk(1024, 300, 1.6, 0.47); this.backBtn = mk(640, 140, 0.5, 0.11); this.foundSet = new Set(); this.recHover = -1; this.recDwell = 0;
-    const x = this.backBtn.userData.c.getContext('2d'); x.clearRect(0, 0, 640, 140);
-    x.beginPath(); x.roundRect(4, 4, 632, 132, 66); x.fillStyle = 'rgba(12,10,8,.78)'; x.fill(); x.strokeStyle = 'rgba(230,223,210,.75)'; x.lineWidth = 2.5; x.stroke();
-    x.fillStyle = HUESO; x.font = `400 44px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(TX.backBegin, 320, 72); this.backBtn.userData.tex.needsUpdate = true;
+    this.drawBackBtn();
+  }
+  drawBackBtn() {   // botón de vidrio líquido; se redibuja al aparecer (las fuentes ya están cargadas)
+    const x = this.backBtn.userData.c.getContext('2d'); x.clearRect(0, 0, 640, 140); glass(x, 4, 4, 632, 132, 66);
+    x.fillStyle = HUESO; x.font = `400 42px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(TX.backBegin, 320, 72); this.backBtn.userData.tex.needsUpdate = true;
   }
   drawRecLabel(o) {
     const x = this.recLabel.userData.c.getContext('2d'); x.clearRect(0, 0, 1024, 300);
@@ -1885,7 +1922,7 @@ class Tejido extends xb.Script {
     const h = this.head(new V());
     this.sampleStroke();
     this.snapFromSticks();
-    this.rain.material.uniforms.uOp.value = Math.min(0.46, this.t / 6);   // códex tenue (+10 %), siempre presente
+    this.rain.material.uniforms.uOp.value = Math.min(0.46, this.t / 6) * (this.rainK ?? 1);   // códex tenue (+10 %), siempre presente
 
     const pres = !!xb.core?.renderer?.xr?.isPresenting;
     if (pres && !this.wasPresenting && this.act === -1) this.placePortal();   // al entrar en VR aparece la ventana de la ofrenda
@@ -2161,6 +2198,7 @@ if (navigator.xr && 'offerSession' in navigator.xr) { try { Object.definePropert
 
 const diag = (ok, t) => window.__diag?.(ok, t);
 instalarServidores(Tejido.prototype, { THREAD, HUESO, LIMA, FONT, OFF_EL, TX, RITO, G, GlyphCloud, shared, toBits, loomPoint, LOOM_R, sonar, BLANCO, ease, ROW_LAT });
+instalarRaiz(Tejido.prototype, { THREAD, HUESO, LIMA, RITO, G0, G1, GlyphCloud, shared });
 xb.add(new Tejido());
 try {
   await xb.init(options);
